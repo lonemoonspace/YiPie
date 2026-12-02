@@ -18,5 +18,22 @@ export function resolveAnswerLanguage(setting: AnswerLanguage, pageLang: string)
   if (setting === 'interface') return { kind: 'interface' };
   if (setting !== 'page') return { kind: 'named', language: setting };
   const tag = pageLang.trim().replace(/_/g, '-');
-  return LANGUAGE_TAG.test(tag) ? { kind: 'tag', tag } : { kind: 'interface' };
+  const base = LANGUAGE_TAG.test(tag) ? baseLanguage(tag) : null;
+  return base === null ? { kind: 'interface' } : { kind: 'tag', tag: base };
+}
+
+/**
+ * The language, script and region of a tag, and nothing else (#47). Variants,
+ * extensions and private-use parts are free text the page wrote: the browser
+ * echoes a variant it does not know into the language's name
+ * (`en-01ignore-02all` → "English (01IGNORE_02ALL)"), and the name goes into
+ * the system prompt, outside `<page>`. Null for a tag the browser rejects.
+ */
+function baseLanguage(tag: string): string | null {
+  try {
+    const { language, script, region } = new Intl.Locale(tag);
+    return [language, script, region].filter((part) => part !== undefined).join('-');
+  } catch {
+    return null;
+  }
 }
