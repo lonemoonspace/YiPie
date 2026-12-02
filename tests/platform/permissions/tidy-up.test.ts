@@ -30,6 +30,10 @@ describe('isSettingsPageOpen', () => {
   it('says yes when it cannot tell, so access is left alone', async () => {
     expect(await isSettingsPageOpen(undefined)).toBe(true);
   });
+
+  it('rejects on a page address it cannot read, which the tidy-up takes as no answer', async () => {
+    await expect(isSettingsPageOpen(clients('not an address'))).rejects.toThrow();
+  });
 });
 
 function fakeEvents() {
@@ -55,7 +59,11 @@ describe('tidyUpAccess (#50)', () => {
   it('gives access back when a tab closes, the browser starts or the extension updates', async () => {
     const { events, fire } = fakeEvents();
     const release = vi.fn(() => Promise.resolve());
-    tidyUpAccess(release, { events, settingsPageOpen: () => Promise.resolve(false) });
+    tidyUpAccess(release, {
+      events,
+      settingsPageOpen: () => Promise.resolve(false),
+      settle: () => Promise.resolve(),
+    });
 
     fire('onTabClosed');
     fire('onStartup');
@@ -65,11 +73,36 @@ describe('tidyUpAccess (#50)', () => {
     expect(release).toHaveBeenCalledTimes(3);
   });
 
+  it('gives a closed tab time to leave the list of pages before it looks', async () => {
+    const { events, fire } = fakeEvents();
+    const release = vi.fn(() => Promise.resolve());
+    const settingsPageOpen = vi.fn(() => Promise.resolve(false));
+    let settle = () => {};
+    tidyUpAccess(release, {
+      events,
+      settingsPageOpen,
+      settle: () => new Promise<void>((resolve) => (settle = resolve)),
+    });
+
+    fire('onTabClosed');
+    await settled();
+    expect(settingsPageOpen).not.toHaveBeenCalled();
+
+    settle();
+    await settled();
+    expect(settingsPageOpen).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('waits while a settings page is open: it may be testing a service it has not saved', async () => {
     const { events, fire } = fakeEvents();
     const release = vi.fn(() => Promise.resolve());
     let open = true;
-    tidyUpAccess(release, { events, settingsPageOpen: () => Promise.resolve(open) });
+    tidyUpAccess(release, {
+      events,
+      settingsPageOpen: () => Promise.resolve(open),
+      settle: () => Promise.resolve(),
+    });
 
     fire('onTabClosed');
     await settled();
@@ -92,6 +125,23 @@ describe('tidyUpAccess (#50)', () => {
     fire('onStartup');
     await settled();
 
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('gives nothing back when it cannot tell whether a settings page is open', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { events, fire } = fakeEvents();
+    const release = vi.fn(() => Promise.resolve());
+    tidyUpAccess(release, {
+      events,
+      settingsPageOpen: () => isSettingsPageOpen(clients('not an address')),
+    });
+
+    fire('onStartup');
+    await settled();
+
+    expect(release).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

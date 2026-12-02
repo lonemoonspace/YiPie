@@ -76,6 +76,14 @@ describe('unneededOrigins (#50)', () => {
     expect(
       unneededOrigins(['https://API.OpenAI.com:443/*'], [row('https://api.openai.com/v1')]),
     ).toEqual([]);
+    // The default port is no port: such a grant covers the host, so it stays.
+    expect(unneededOrigins(['http://localhost:80/*'], [row('http://localhost/v1')])).toEqual([]);
+  });
+
+  it('reads IPv6 addresses, port included', () => {
+    const ipv6 = row('http://[::1]:11434/v1');
+    expect(unneededOrigins(['http://[::1]:11434/*'], [ipv6])).toEqual([]);
+    expect(unneededOrigins(['http://[::1]:1234/*'], [ipv6])).toEqual(['http://[::1]:1234/*']);
   });
 
   it("leaves the manifest's own access, and any pattern the extension never asks for", () => {

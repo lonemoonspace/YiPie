@@ -51,9 +51,19 @@ function workerClients(): ClientsLike | undefined {
   return 'clients' in scope ? (scope.clients as ClientsLike) : undefined;
 }
 
+/**
+ * How long a closed tab is given to leave the worker's list of pages. In
+ * Chromium 1243 it is gone before `tabs.onRemoved` arrives, but the extension
+ * runs from Chrome 110, where the order is not known: a page still listed
+ * would put the tidy-up off until the next event.
+ */
+export const TAB_CLOSE_SETTLE_MS = 500;
+
 export interface TidyUpOptions {
   events?: TidyUpEvents;
   settingsPageOpen?: () => Promise<boolean>;
+  /** Waits for a closed tab to leave the list of pages. Tests replace it. */
+  settle?: () => Promise<void>;
 }
 
 /**
@@ -69,14 +79,21 @@ export interface TidyUpOptions {
  */
 export function tidyUpAccess(
   release: () => Promise<void>,
-  { events = browserEvents, settingsPageOpen = isSettingsPageOpen }: TidyUpOptions = {},
+  {
+    events = browserEvents,
+    settingsPageOpen = isSettingsPageOpen,
+    settle = () => new Promise((resolve) => setTimeout(resolve, TAB_CLOSE_SETTLE_MS)),
+  }: TidyUpOptions = {},
 ): void {
-  const tidy = () => {
-    settingsPageOpen()
+  const tidy = (first: Promise<void> = Promise.resolve()) => {
+    first
+      .then(settingsPageOpen)
       .then((open) => (open ? undefined : release()))
       .catch((error: unknown) => logger.error('Could not give back unused access:', error));
   };
-  events.onStartup(tidy);
-  events.onUpdated(tidy);
-  events.onTabClosed(tidy);
+  events.onStartup(() => tidy());
+  events.onUpdated(() => tidy());
+  // The closed tab may have been the last settings page: give it a moment to
+  // leave the list of pages, whatever order this browser reports them in.
+  events.onTabClosed(() => tidy(settle()));
 }
