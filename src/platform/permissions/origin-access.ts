@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { unneededOrigins } from '@/domain/origins';
 import { originPattern } from '@/domain/url';
 import { createLogger } from '@/platform/logger';
 
@@ -9,6 +10,11 @@ export interface PermissionsLike {
   request(permissions: { origins: string[] }): Promise<boolean>;
   contains(permissions: { origins: string[] }): Promise<boolean>;
   remove(permissions: { origins: string[] }): Promise<boolean>;
+}
+
+/** The part of `browser.permissions` that gives access back. */
+export interface GrantedPermissionsLike extends Pick<PermissionsLike, 'remove'> {
+  getAll(): Promise<{ origins?: string[] }>;
 }
 
 /**
@@ -82,7 +88,7 @@ export function hasPatternAccess(
  */
 export async function releaseOriginAccess(
   patterns: readonly string[],
-  permissions: PermissionsLike = browser.permissions,
+  permissions: Pick<PermissionsLike, 'remove'> = browser.permissions,
 ): Promise<void> {
   for (const pattern of patterns) {
     try {
@@ -92,6 +98,37 @@ export async function releaseOriginAccess(
       logger.warn('Could not release access to', pattern, error);
     }
   }
+}
+
+/**
+ * Gives back every host access no stored configuration needs (#50), not only
+ * what a change just freed: a connection test, a model fetch, the first-run
+ * page's detection and an import ask for access before anything is saved,
+ * and may never save it. `rows` is every stored row, unrecognized ones
+ * included (`unneededOrigins`); the manifest's own host access stays. Never
+ * throws.
+ */
+export async function releaseUnneededAccess(
+  rows: readonly unknown[],
+  permissions: GrantedPermissionsLike = browser.permissions,
+  required: readonly string[] = manifestHostPermissions(),
+): Promise<void> {
+  let granted: string[];
+  try {
+    granted = (await permissions.getAll()).origins ?? [];
+  } catch (error) {
+    logger.warn('Could not list the access held:', error);
+    return;
+  }
+  await releaseOriginAccess(unneededOrigins(granted, rows, required), permissions);
+}
+
+/** Host access the manifest asks for (only the E2E build has any): not ours to give back. */
+function manifestHostPermissions(): string[] {
+  const declared: unknown = browser.runtime.getManifest().host_permissions;
+  return Array.isArray(declared)
+    ? declared.filter((pattern): pattern is string => typeof pattern === 'string')
+    : [];
 }
 
 /** Calls `listener` whenever this extension gains or loses a permission; returns the unsubscribe. */

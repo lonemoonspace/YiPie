@@ -67,6 +67,12 @@ export interface ConfigListService<T, Draft, Patch> {
   setDefault(id: string): Promise<ListView<T>>;
   /** `setDefault` for a task that already runs in the write queue. */
   setDefaultUnqueued(id: string): Promise<ListView<T>>;
+  /**
+   * Every stored row, unrecognized ones included, as `afterChange` sees them;
+   * null when the list is unreadable as a whole (damaged, or written by a
+   * newer version), so nothing can be told from it.
+   */
+  storedRows(): Promise<unknown[] | null>;
 }
 
 export interface ConfigListOptions<T extends { id: string }, Draft> {
@@ -225,6 +231,11 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
 
     setDefault: (id) => queue(() => setDefaultUnqueued(id)),
     setDefaultUnqueued,
+
+    async storedRows() {
+      const read = await rows.read();
+      return read.status === 'invalid' ? null : [...read.value.items, ...read.value.unrecognized];
+    },
   };
 
   async function setDefaultUnqueued(id: string): Promise<ListView<T>> {

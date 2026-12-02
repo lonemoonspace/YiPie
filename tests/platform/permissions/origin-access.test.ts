@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   hasOriginAccess,
   releaseOriginAccess,
+  releaseUnneededAccess,
   requestOriginAccess,
   requestOriginsAccess,
   type PermissionsLike,
@@ -83,6 +84,41 @@ describe('releasing origin access', () => {
 
     expect(api.remove).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls.flat().map(String).join(' ')).toContain('http://127.0.0.1/*');
+  });
+});
+
+describe('releasing access no configuration needs (#50)', () => {
+  const rows = [{ id: 'a', baseURL: 'http://localhost:11434/v1' }];
+
+  it('gives back each granted origin no row uses, but not the manifest’s own', async () => {
+    const remove = vi.fn(() => Promise.resolve(true));
+    const getAll = vi.fn(() =>
+      Promise.resolve({
+        origins: ['http://127.0.0.1/*', 'http://localhost:11434/*', 'http://localhost:1234/*'],
+      }),
+    );
+
+    await releaseUnneededAccess(rows, { getAll, remove }, ['http://127.0.0.1/*']);
+
+    expect(remove.mock.calls).toEqual([[{ origins: ['http://localhost:1234/*'] }]]);
+  });
+
+  it('does nothing, and does not throw, when the browser cannot list its grants', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const remove = vi.fn(() => Promise.resolve(true));
+
+    await expect(
+      releaseUnneededAccess(rows, { getAll: () => Promise.reject(new Error('gone')), remove }, []),
+    ).resolves.toBeUndefined();
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('reads a missing list of origins as none', async () => {
+    const remove = vi.fn(() => Promise.resolve(true));
+    await releaseUnneededAccess(rows, { getAll: () => Promise.resolve({}), remove }, []);
+    expect(remove).not.toHaveBeenCalled();
   });
 });
 

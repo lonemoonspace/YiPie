@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { neededOrigin, originsNoLongerNeeded } from '@/domain/origins';
+import { neededOrigin, originsNoLongerNeeded, unneededOrigins } from '@/domain/origins';
 
 const row = (baseURL: unknown) => ({ id: String(baseURL), baseURL });
 
@@ -42,5 +42,55 @@ describe('originsNoLongerNeeded', () => {
 
   it('releases nothing when nothing changed', () => {
     expect(originsNoLongerNeeded([openai, ollama], [ollama, openai])).toEqual([]);
+  });
+});
+
+describe('unneededOrigins (#50)', () => {
+  const openai = row('https://api.openai.com/v1');
+  const ollama = row('http://localhost:11434/v1');
+
+  it('gives back what was granted and no row uses: a test or a detection never saved', () => {
+    expect(
+      unneededOrigins(
+        ['https://api.openai.com/*', 'http://localhost:11434/*', 'http://localhost:1234/*'],
+        [openai, ollama],
+      ),
+    ).toEqual(['http://localhost:1234/*']);
+    expect(unneededOrigins(['https://api.openai.com/*'], [])).toEqual(['https://api.openai.com/*']);
+  });
+
+  it('keeps an origin any row uses, an unrecognized one included', () => {
+    const fromNewerVersion = { baseURL: 'https://gw.example:8443/v9', shape: 'v9' };
+    expect(unneededOrigins(['https://gw.example:8443/*'], [fromNewerVersion])).toEqual([]);
+  });
+
+  it('tells ports apart, as the browser does', () => {
+    expect(unneededOrigins(['http://localhost:1234/*'], [ollama])).toEqual([
+      'http://localhost:1234/*',
+    ]);
+    // Without a port, the browser's pattern covers every port of the host.
+    expect(unneededOrigins(['http://localhost/*'], [ollama])).toEqual([]);
+  });
+
+  it('compares origins, not the way they are written', () => {
+    expect(
+      unneededOrigins(['https://API.OpenAI.com:443/*'], [row('https://api.openai.com/v1')]),
+    ).toEqual([]);
+  });
+
+  it("leaves the manifest's own access, and any pattern the extension never asks for", () => {
+    expect(
+      unneededOrigins(
+        [
+          'http://127.0.0.1/*',
+          'https://*/*',
+          'https://*.example.com/*',
+          '*://example.org/*',
+          'https://example.net/docs/*',
+        ],
+        [],
+        ['http://127.0.0.1/*'],
+      ),
+    ).toEqual([]);
   });
 });
