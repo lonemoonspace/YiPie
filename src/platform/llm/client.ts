@@ -7,7 +7,7 @@ import {
   fromHttpStatus,
   fromProtocolError,
   fromStreamError,
-  redact,
+  redactError,
   type LlmError,
 } from '@/domain/llm/errors';
 import { buildModelsRequest, isModelListUnsupported, parseModelList } from '@/domain/llm/models';
@@ -147,7 +147,7 @@ async function attempt(options: ChatOptions & { onAccepted: () => void }): Promi
   };
   const clean = (error: LlmError): ChatOutcome => ({
     kind: 'error',
-    error: { ...error, detail: redact(error.detail, secrets) },
+    error: redactError(error, secrets),
   });
   const failed = async (error: unknown): Promise<ChatOutcome> => {
     if (signal.aborted) return { kind: 'stopped' };
@@ -184,10 +184,9 @@ async function attempt(options: ChatOptions & { onAccepted: () => void }): Promi
       const body = await readLimited(response, ERROR_BODY_LIMIT, controller.signal);
       // Stopped while the body was read: not an error, and not retried.
       if (signal.aborted) return { kind: 'stopped' };
-      // Classified by the body as sent; the detail shown is cut to length
-      // from the body without credentials, so none is cut in half.
-      const error = fromHttpStatus(response.status, body, response.headers.get('Retry-After'));
-      return clean({ ...error, detail: describeErrorBody(redact(body, secrets)) });
+      // Classified by the body as sent; `clean` takes credentials out of
+      // the message before it cuts it, so none is cut in half.
+      return clean(fromHttpStatus(response.status, body, response.headers.get('Retry-After')));
     }
     options.onAccepted();
     if (response.body === null) return clean(fromProtocolError('The response has no body.'));
@@ -244,8 +243,9 @@ async function attempt(options: ChatOptions & { onAccepted: () => void }): Promi
         .some((line) => line.trim() !== '' && !line.startsWith(':'));
       if (events > 0) return finished(false);
       if (!stray) return { kind: 'done', usage };
-      const detail = describeErrorBody(redact(head, secrets));
-      return clean(fromProtocolError(`The service did not send a stream: ${detail}`));
+      return clean(
+        fromProtocolError(`The service did not send a stream: ${describeErrorBody(head)}`),
+      );
     };
     // Aborting `fetch` should error the body too; racing the signal makes a
     // stop or a timeout take effect even where a body does not cooperate.
@@ -267,13 +267,10 @@ async function attempt(options: ChatOptions & { onAccepted: () => void }): Promi
         const { done, value } = await Promise.race([reader.read(), aborted]);
         if (done) return ended();
         events += 1;
-        let interpreted = interpretEventData(value.data, value.event);
-        // A failure's words are cut to length: credentials go first, so none
-        // is cut in half (#28).
-        if (interpreted.some((event) => event.type === 'error' || event.type === 'invalid')) {
-          interpreted = interpretEventData(redact(value.data, secrets), value.event);
-        }
-        for (const event of interpreted) {
+        // Read as sent: a failure's words come whole, and `clean` takes
+        // credentials out of them before it cuts them (#28). Taking them out
+        // of the raw JSON instead could break it or hide the failure (#49).
+        for (const event of interpretEventData(value.data, value.event)) {
           if (event.type === 'content') deliver(think.push(event.text));
           else if (event.type === 'reasoning') options.onReasoning?.(event.text);
           else if (event.type === 'usage') usage = event.usage;
@@ -331,7 +328,7 @@ export async function listModels(options: ModelListOptions): Promise<ModelListOu
   const secrets = requestSecrets(config);
   const clean = (error: LlmError): ModelListOutcome => ({
     kind: 'error',
-    error: { ...error, detail: redact(error.detail, secrets) },
+    error: redactError(error, secrets),
   });
   // Cancelled before it began (the test was started again, or its page
   // left): no request at all. A listener added now would never fire.
@@ -405,6 +402,7 @@ export async function listModels(options: ModelListOptions): Promise<ModelListOu
     if (isModelListUnsupported(response.status)) {
       return { kind: 'unsupported', status: response.status };
     }
+    // As in `streamChat`: credentials out of the message before it is cut (#48).
     if (!response.ok) return clean(fromHttpStatus(response.status, body));
     const models = parseModelList(body);
     return models === null

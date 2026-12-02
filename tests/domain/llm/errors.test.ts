@@ -12,6 +12,7 @@ import {
   MAX_RETRY_WAIT,
   parseRetryAfter,
   redact,
+  redactError,
   type LlmError,
   type LlmErrorKind,
 } from '@/domain/llm/errors';
@@ -289,8 +290,31 @@ describe('describeErrorBody', () => {
     expect(describeErrorBody(body)).toBe(expected);
   });
 
-  it('clips long bodies', () => {
-    expect(describeErrorBody('x'.repeat(1000))).toHaveLength(301);
+  it('leaves a long body whole, for credentials to come out before it is cut', () => {
+    expect(describeErrorBody('x'.repeat(1000))).toHaveLength(1000);
+  });
+});
+
+describe('redactError', () => {
+  const secrets = ['sk-0123456789abcdef'];
+
+  it('takes credentials out of the detail and keeps the rest of the error', () => {
+    expect(
+      redactError(
+        { kind: 'auth', status: 401, detail: 'Incorrect API key: sk-0123456789abcdef' },
+        secrets,
+      ),
+    ).toEqual({ kind: 'auth', status: 401, detail: 'Incorrect API key: ***' });
+  });
+
+  it('cuts the detail to length only after, so a key across the cut leaves no prefix (#48)', () => {
+    // The key starts at character 295 and runs past the 300th.
+    const detail = `${'x'.repeat(294)} sk-0123456789abcdef and more`;
+    const shown = redactError({ kind: 'bad-request', detail }, secrets).detail;
+
+    expect(shown).not.toContain('sk-');
+    expect(shown).toBe(`${'x'.repeat(294)} *** a…`);
+    expect(redactError({ kind: 'unknown', detail: 'y'.repeat(1000) }, []).detail).toHaveLength(301);
   });
 });
 
