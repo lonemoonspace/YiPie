@@ -124,18 +124,26 @@ describe('isLocalOrigin', () => {
     'http://localhost:11434',
     'http://127.0.0.1:8080',
     'http://127.1.2.3',
+    // URL writes every IPv4 address as four numbers.
+    'http://127.1',
+    'http://0x7f.0.0.1',
     'http://[::1]:11434',
     'http://ollama.localhost',
   ])('takes %s for this machine', (origin) => {
     expect(isLocalOrigin(origin)).toBe(true);
   });
 
-  it.each(['https://api.openai.com', 'http://192.168.1.10:11434', 'http://localhost.example.com'])(
-    'does not take %s for this machine',
-    (origin) => {
-      expect(isLocalOrigin(origin)).toBe(false);
-    },
-  );
+  it.each([
+    'https://api.openai.com',
+    'http://192.168.1.10:11434',
+    'http://localhost.example.com',
+    // Names on the internet that only start like a loopback address (#51).
+    'http://127.evil.com',
+    'http://127.0.0.1.nip.io:11434',
+    'http://127-0-0-1.example.com',
+  ])('does not take %s for this machine', (origin) => {
+    expect(isLocalOrigin(origin)).toBe(false);
+  });
 
   it('takes nothing it cannot parse for this machine', () => {
     expect(isLocalOrigin('not an origin')).toBe(false);
@@ -143,12 +151,15 @@ describe('isLocalOrigin', () => {
 });
 
 describe('isPlaintextRemote', () => {
-  it.each(['http://api.example.com/v1', ' http://192.168.1.10:11434/v1 ', 'HTTP://Example.com'])(
-    'warns about %s',
-    (input) => {
-      expect(isPlaintextRemote(input)).toBe(true);
-    },
-  );
+  it.each([
+    'http://api.example.com/v1',
+    ' http://192.168.1.10:11434/v1 ',
+    'HTTP://Example.com',
+    'http://127.evil.com/v1',
+    'http://127.0.0.1.nip.io/v1',
+  ])('warns about %s', (input) => {
+    expect(isPlaintextRemote(input)).toBe(true);
+  });
 
   it.each([
     'https://api.example.com/v1',
