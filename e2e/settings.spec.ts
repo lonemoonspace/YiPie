@@ -195,6 +195,64 @@ test('models: a service we hold no access to is marked, with a way to grant it',
   await expect(row.getByRole('button', { name: '授权访问' })).toBeVisible();
 });
 
+/** `chrome.permissions` in the service worker, with what the test below records. */
+interface PermissionsGlobal {
+  chrome: {
+    permissions: {
+      getAll(): Promise<{ origins?: string[] }>;
+      remove(permissions: { origins: string[] }): Promise<boolean>;
+    };
+  };
+  released: string[];
+}
+
+test('host access asked for and never saved is given back once no settings page is open (#50)', async ({
+  context,
+  extensionId,
+  serviceWorker,
+  server,
+}) => {
+  await storeModels(serviceWorker, server, [{ id: 'saved', name: '', model: 'scenario:chat' }]);
+  // Playwright cannot answer the browser's prompt for optional access, so the
+  // grants are made up: the stored model's origin, and the two local servers
+  // the first-run page's detection asks for, which nothing saved.
+  const savedOrigin = `${server.origin}/*`;
+  await serviceWorker.evaluate(
+    (granted) => {
+      const scope = globalThis as unknown as PermissionsGlobal;
+      const { permissions } = scope.chrome;
+      const getAll = permissions.getAll.bind(permissions);
+      scope.released = [];
+      permissions.getAll = async () => {
+        const held = await getAll();
+        return { ...held, origins: [...(held.origins ?? []), ...granted] };
+      };
+      permissions.remove = ({ origins }) => {
+        scope.released.push(...origins);
+        return Promise.resolve(true);
+      };
+    },
+    [savedOrigin, 'http://localhost:1234/*', 'http://localhost:11434/*'],
+  );
+  const released = () =>
+    serviceWorker.evaluate(() => (globalThis as unknown as PermissionsGlobal).released);
+  const settingsPages = () =>
+    context.pages().filter((page) => page.url().includes('/options.html'));
+
+  const page = await context.newPage();
+  await page.goto(optionsUrl(extensionId));
+  // Ours, and the first-run page the install opened.
+  await expect.poll(() => settingsPages().length).toBe(2);
+  await page.close();
+  // The first-run page is still open, and may be testing a service it has not saved.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(await released()).toEqual([]);
+
+  for (const settings of settingsPages()) await settings.close();
+  // The stored model's origin stays, and so does the manifest's own access.
+  await expect.poll(released).toEqual(['http://localhost:1234/*', 'http://localhost:11434/*']);
+});
+
 /** Presses one of the actions a row keeps behind its "⋯" button. */
 async function rowAction(row: Locator, name: string): Promise<void> {
   await row.getByRole('button', { name: '更多操作' }).click();

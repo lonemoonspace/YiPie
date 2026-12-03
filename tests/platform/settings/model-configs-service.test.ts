@@ -15,11 +15,13 @@ function setup(stored: Record<string, unknown> = {}) {
     released.push(...patterns);
     return Promise.resolve();
   });
+  const releaseUnneeded = vi.fn((_rows: readonly unknown[]) => Promise.resolve());
   const models = createModelConfigsService(store, createQueue(), {
     newId: () => `id-${++next}`,
     releaseOrigins,
+    releaseUnneeded,
   });
-  return { store, models, releaseOrigins, released };
+  return { store, models, releaseOrigins, released, releaseUnneeded };
 }
 
 const draft = (fields: Record<string, unknown>) => ModelConfigDraft.parse(fields);
@@ -509,6 +511,52 @@ describe('model configurations: host access', () => {
 
     expect(ids(await models.remove('a'))).toEqual(['b']);
     expect(error).toHaveBeenCalled();
+  });
+});
+
+describe('model configurations: access never saved (#50)', () => {
+  it('gives back what no stored row needs, unrecognized rows counting', async () => {
+    const fromNewerVersion = { baseURL: 'https://gw.example/v9', shape: 'v9' };
+    const { models, releaseUnneeded } = setup(list(openai, fromNewerVersion));
+
+    await models.releaseUnneededAccess();
+
+    expect(releaseUnneeded).toHaveBeenCalledExactlyOnceWith([openai, fromNewerVersion]);
+  });
+
+  it('counts no rows when nothing is stored yet', async () => {
+    const { models, releaseUnneeded } = setup();
+
+    await models.releaseUnneededAccess();
+
+    expect(releaseUnneeded).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it('leaves all access alone while the list cannot be read', async () => {
+    for (const stored of [
+      { [MODEL_CONFIGS_KEY]: { version: 1, data: 'not a list' } },
+      { [MODEL_CONFIGS_KEY]: { version: 99, data: [openai] } },
+    ]) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { models, releaseUnneeded } = setup(stored);
+
+      await models.releaseUnneededAccess();
+
+      expect(releaseUnneeded).not.toHaveBeenCalled();
+      warn.mockRestore();
+    }
+  });
+
+  it('waits for a change in the queue, so it sees the row just saved', async () => {
+    const { models, releaseUnneeded } = setup();
+
+    const adding = models.add(draft({ baseURL: 'http://localhost:1234/v1', model: 'qwen' }));
+    const releasing = models.releaseUnneededAccess();
+    await Promise.all([adding, releasing]);
+
+    expect(releaseUnneeded.mock.calls[0]?.[0]).toMatchObject([
+      { baseURL: 'http://localhost:1234/v1' },
+    ]);
   });
 });
 

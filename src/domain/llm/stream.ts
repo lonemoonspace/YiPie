@@ -39,17 +39,15 @@ export function interpretEventData(data: string, event?: string): StreamEvent[] 
     chunk = JSON.parse(payload);
   } catch {
     // An `event: error` may carry plain text.
-    if (event === 'error') return [{ type: 'error', failure: { message: clip(payload) } }];
-    return [
-      { type: 'invalid', message: `The service sent data that is not JSON: ${clip(payload)}` },
-    ];
+    if (event === 'error') return [{ type: 'error', failure: { message: payload } }];
+    return [{ type: 'invalid', message: `The service sent data that is not JSON: ${payload}` }];
   }
   // An `event: error` may carry its message as a JSON string, too.
   if (event === 'error' && typeof chunk === 'string') {
     return [{ type: 'error', failure: failureOf(chunk) }];
   }
   if (!isRecord(chunk)) {
-    return [{ type: 'invalid', message: `The service sent unexpected data: ${clip(payload)}` }];
+    return [{ type: 'invalid', message: `The service sent unexpected data: ${payload}` }];
   }
 
   // Some aggregators report a failure inside a 200 stream: as an `error`
@@ -182,15 +180,14 @@ function count(value: unknown): number | null {
  * What a failure in the stream says about itself: its message, an HTTP-like
  * code (`{"code": 502}`, `{"status": 429}`) and its type
  * (`{"type": "rate_limit_error"}`, `{"code": "insufficient_quota"}`).
+ *
+ * Messages here and in `invalid` events are whole: the client takes
+ * credentials out of them before it cuts them to length (`redactError`).
  */
 function failureOf(error: unknown): StreamFailure {
-  // Cut like an error body: a service may send megabytes, and the panel shows it.
-  if (typeof error === 'string') return { message: clip(error, MESSAGE_LIMIT) };
-  if (!isRecord(error)) return { message: clip(JSON.stringify(error)) };
-  const message =
-    typeof error.message === 'string'
-      ? clip(error.message, MESSAGE_LIMIT)
-      : clip(JSON.stringify(error));
+  if (typeof error === 'string') return { message: error };
+  if (!isRecord(error)) return { message: JSON.stringify(error) };
+  const message = typeof error.message === 'string' ? error.message : JSON.stringify(error);
   const failure: StreamFailure = { message };
   for (const value of [error.code, error.status]) {
     const status = typeof value === 'string' && /^\d{3}$/.test(value) ? Number(value) : value;
@@ -201,13 +198,6 @@ function failureOf(error: unknown): StreamFailure {
   );
   if (type !== undefined) failure.type = type;
   return failure;
-}
-
-/** As long as an error body's message may be (`describeErrorBody`). */
-const MESSAGE_LIMIT = 300;
-
-function clip(text: string, limit = 200): string {
-  return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

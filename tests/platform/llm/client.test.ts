@@ -256,6 +256,52 @@ describe('streamChat', () => {
     }
   });
 
+  it('reads a failure in the stream before it takes credentials out of it (#49)', async () => {
+    // A header value that is a key of the JSON, and a query value that is its code.
+    const odd = ModelConfig.parse({
+      ...config,
+      baseURL: 'http://localhost:11434/v1?v=429',
+      headers: { 'X-Mode': 'error' },
+    });
+    const failure = { error: { code: 429, message: 'Rate limit reached (429), try later' } };
+    const { outcome, retries } = await run({
+      config: odd,
+      fetch: answers(
+        () => streamResponse([`data: ${JSON.stringify(failure)}\n\n`]),
+        () => streamResponse([chunk('ok'), 'data: [DONE]\n\n']),
+      ),
+    });
+
+    // Still a rate limit, so tried once more; and not taken for an empty answer.
+    expect(retries).toEqual([{ kind: 'rate-limit', seconds: 2 }]);
+    expect(outcome).toEqual({ kind: 'done', usage: null });
+
+    const failed = await run({
+      config: odd,
+      fetch: answers(() =>
+        streamResponse([
+          chunk('partial '),
+          `data: ${JSON.stringify({ error: { message: 'upstream error, sorry' } })}\n\n`,
+        ]),
+      ),
+    });
+    expect(failed.outcome).toEqual({
+      kind: 'error',
+      error: { kind: 'server', detail: 'upstream ***, sorry' },
+    });
+  });
+
+  it('takes credentials out of data that is not JSON before it cuts it', async () => {
+    const { outcome } = await run({
+      fetch: fakeFetch(() =>
+        streamResponse([`data: ${'z'.repeat(250)} sk-secret-key\n\n`, 'data: [DONE]\n\n']),
+      ),
+    });
+
+    expect(outcome.kind).toBe('error');
+    expect(JSON.stringify(outcome)).not.toContain('sk-');
+  });
+
   it('classifies by what the service said, before credentials are taken out of the detail', async () => {
     // A header value that happens to be a word the classification looks for.
     const plan = ModelConfig.parse({ ...config, headers: { 'X-Plan': 'quota' } });
@@ -592,6 +638,20 @@ describe('listModels', () => {
 
     expect(outcome).toMatchObject({ kind: 'error', error: { kind: 'auth', status: 401 } });
     expect(JSON.stringify(outcome)).not.toContain(config.apiKey);
+  });
+
+  it('takes a key out before it cuts a long detail, so no part of it shows (#48)', async () => {
+    // The key starts before the 300th character and ends after it.
+    const message = `${'x'.repeat(295)} ${config.apiKey} and more`;
+    const outcome = await listModels({
+      config,
+      fetch: answers(json({ error: { message } }, 401)),
+    });
+
+    expect(outcome.kind).toBe('error');
+    const detail = outcome.kind === 'error' ? outcome.error.detail : '';
+    expect(detail).toBe(`${'x'.repeat(295)} *** …`);
+    expect(detail).not.toContain('sk-');
   });
 
   it('tells a blocked request from a network failure by the host permission', async () => {

@@ -9,7 +9,8 @@ import { openPanelInTab, type TabLike } from '@/platform/inject/inject';
 import { requestLocate, requestPageContext } from '@/platform/inject/page-context';
 import { createPanelRegistry } from '@/platform/inject/registry';
 import { createLogger, setLogLevel } from '@/platform/logger';
-import { releaseOriginAccess } from '@/platform/permissions/origin-access';
+import { releaseOriginAccess, releaseUnneededAccess } from '@/platform/permissions/origin-access';
+import { tidyUpAccess } from '@/platform/permissions/tidy-up';
 import { RpcRefusal } from '@/platform/rpc/errors';
 import { openWelcomeOnInstall } from '@/platform/runtime/welcome';
 import { registerRpcServer, type HandlerContext } from '@/platform/rpc/server';
@@ -35,6 +36,7 @@ export default defineBackground(() => {
   });
   const models = createModelConfigsService(store, writeQueue, {
     releaseOrigins: (patterns) => releaseOriginAccess(patterns),
+    releaseUnneeded: (rows) => releaseUnneededAccess(rows),
   });
   // The built-in prompt is in the interface language (§4.7).
   const prompts = createPromptConfigsService(store, writeQueue, { locale });
@@ -206,6 +208,11 @@ export default defineBackground(() => {
       logger.error('Could not clean up after a closed tab:', error);
     });
   });
+
+  // Access asked for and never saved with a configuration (a connection test,
+  // the first-run page's detection) is given back once no settings page is
+  // open (#50).
+  tidyUpAccess(() => models.releaseUnneededAccess());
 
   // Close storage.local now rather than on the first request. If the browser
   // refuses, RPC stays refused and nothing is injected; each later attempt

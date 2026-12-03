@@ -35,8 +35,9 @@ export interface LlmError {
   /** The HTTP status, or the code a failure inside the stream carried. */
   status?: number;
   /**
-   * Detail from the service or the browser, for display. The client redacts
-   * every credential of the configuration from it (`requestSecrets`).
+   * Detail from the service or the browser, for display. The classifiers
+   * below leave it whole; the client passes every error through
+   * `redactError` before anyone sees it.
    */
   detail: string;
   /** Seconds the service asked to wait before trying again (`Retry-After`). */
@@ -90,7 +91,11 @@ function kindOfStatus(status: number, text: string): LlmErrorKind {
   return 'unknown';
 }
 
-/** Classifies a non-2xx answer; `retryAfter` is its `Retry-After` header. */
+/**
+ * Classifies a non-2xx answer by its body as sent; `retryAfter` is its
+ * `Retry-After` header. The detail is the body's message, not yet redacted
+ * or cut (`redactError`).
+ */
 export function fromHttpStatus(
   status: number,
   body: string,
@@ -233,7 +238,9 @@ export function fromFetchFailure(failure: FetchFailure): LlmError {
 
 /**
  * The useful part of an error body: the message from the common JSON shapes,
- * the text of an HTML error page, or the start of plain text.
+ * the text of an HTML error page, or the plain text. Whole: credentials come
+ * out of it before it is cut (`redactError`). The JSON is read as sent, since
+ * taking credentials out of the raw text first could break it (#49).
  */
 export function describeErrorBody(body: string): string {
   const text = body.trim();
@@ -242,21 +249,34 @@ export function describeErrorBody(body: string): string {
   try {
     const parsed: unknown = JSON.parse(text);
     const message = findMessage(parsed);
-    if (message !== null) return clip(message);
+    if (message !== null) return message;
   } catch {
     // Not JSON; fall through.
   }
 
   if (text.startsWith('<')) {
-    return clip(
-      text
-        .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    );
+    return text
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
-  return clip(text);
+  return text;
+}
+
+/** As much of a detail as is shown: a service may send megabytes. */
+const DETAIL_LIMIT = 300;
+
+/**
+ * The error as it may be shown: every credential of the request (`secrets`,
+ * from `requestSecrets`) taken out of its detail, which is then cut to
+ * length. In that order, so no credential is cut in half and slips past as a
+ * prefix (#28, #48); and on the detail alone, never on the JSON it came in,
+ * where a short header value such as `error` would replace a key and hide the
+ * failure (#49). Every error the client reports passes through here.
+ */
+export function redactError(error: LlmError, secrets: readonly string[]): LlmError {
+  return { ...error, detail: clip(redact(error.detail, secrets), DETAIL_LIMIT) };
 }
 
 /**
@@ -301,6 +321,6 @@ function findMessage(value: unknown): string | null {
   return null;
 }
 
-function clip(text: string, limit = 300): string {
+function clip(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }

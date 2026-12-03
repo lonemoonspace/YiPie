@@ -91,10 +91,10 @@ scripts/         check-manifest.ts、check-bundle-budget.ts；判定逻辑在 sc
 
 ## 凭据与日志
 
-- 展示给用户的错误详情一律经 `redact(detail, requestSecrets(config))`（`src/domain/llm/`）：Key、每个请求头的值、base URL 的查询参数都算凭据，不论长短。
+- 展示给用户的错误详情一律经 `redactError(error, requestSecrets(config))`（`src/domain/llm/`）：Key、每个请求头的值、base URL 的查询参数都算凭据，不论长短。分类器（`fromHttpStatus`、`interpretEventData` 等）给出未脱敏、未截断的完整原话，`redactError` 先脱敏再截断；不要在原始 JSON 上脱敏（短的凭据会改坏 JSON，#49），也不要在脱敏之前截断（#48）。
 - 日志里不写凭据，也不写完整 URL：base URL 的查询参数可能带 key，页面 URL 可能带 token。只记 origin（或权限模式）。模型请求的详情（服务原话、请求体）不进日志，所以脱敏规则只有 `redact` 一处（计划 §4.5 决定 4）。
 - 离开扩展的数据（目前是备份导出）默认经 `withoutCredentials`（`src/domain/credentials.ts`）剔除 `apiKey`、`headers` 与 `baseURL` 的查询参数，用户勾选后才包含；设置页显示原始数据时一律经过它。
-- 主机访问权：申请必须在设置页的点击 / 提交回调里、任何 `await` 之前调用 `requestOriginAccess`（浏览器只在用户手势里弹出提示）。回收由 SW 的模型列表服务在变更写入后、同一个队列槽内完成，只回收不再被任何行（含认不出的行）使用的 origin。
+- 主机访问权：申请必须在设置页的点击 / 提交回调里、任何 `await` 之前调用 `requestOriginAccess`（浏览器只在用户手势里弹出提示）。回收由 SW 的模型列表服务在变更写入后、同一个队列槽内完成，只回收不再被任何行（含认不出的行）使用的 origin。测试连接、获取模型、导入、欢迎页检测在保存前申请的权限，由 `platform/permissions/tidy-up.ts` 在没有设置页开着时（关标签页、浏览器启动、扩展更新）全量对账交还（#50）：`permissions.getAll()` 减去已存配置需要的，manifest 自带与带通配符的不动。
 
 ## 测试约定
 

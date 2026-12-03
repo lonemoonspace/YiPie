@@ -42,6 +42,13 @@ export interface ModelConfigsService extends ConfigListService<
   disableStreamUsage(id: string): Promise<PanelModelsView>;
   /** `disableStreamUsage` inside a task of the write queue the caller already holds. */
   disableStreamUsageUnqueued(id: string): Promise<PanelModelsView>;
+  /**
+   * Gives back host access no stored configuration needs, whatever asked for
+   * it (#50), in a slot of the write queue: no change lands between reading
+   * the list and giving access back. Does nothing while the list cannot be
+   * read, since then nobody can tell what it needs.
+   */
+  releaseUnneededAccess(): Promise<void>;
 }
 
 export interface ModelConfigsDeps {
@@ -52,13 +59,18 @@ export interface ModelConfigsDeps {
    * queue, so it sees the list as just written.
    */
   releaseOrigins?: (patterns: string[]) => Promise<void>;
+  /**
+   * Gives back every host access that none of `rows` (every stored row,
+   * unrecognized ones included) needs. Called by `releaseUnneededAccess`.
+   */
+  releaseUnneeded?: (rows: readonly unknown[]) => Promise<void>;
 }
 
 /** Model configurations (D1): a list with a default, stored in `storage.local`. */
 export function createModelConfigsService(
   store: StorageLike,
   queue: Queue,
-  { newId = () => crypto.randomUUID(), releaseOrigins }: ModelConfigsDeps = {},
+  { newId = () => crypto.randomUUID(), releaseOrigins, releaseUnneeded }: ModelConfigsDeps = {},
 ): ModelConfigsService {
   const configs = createConfigListService(store, queue, {
     what: 'model configuration',
@@ -128,6 +140,11 @@ export function createModelConfigsService(
     disableStreamUsage: async (id) => forPanel(await configs.update(id, { streamUsage: false })),
     disableStreamUsageUnqueued: async (id) =>
       forPanel(await configs.updateUnqueued(id, { streamUsage: false })),
+    releaseUnneededAccess: () =>
+      queue(async () => {
+        const rows = await configs.storedRows();
+        if (rows !== null && releaseUnneeded) await releaseUnneeded(rows);
+      }),
   };
 }
 

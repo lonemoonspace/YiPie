@@ -1,6 +1,6 @@
 # 隐私政策 · Privacy Policy
 
-一瞥 YiPie 浏览器扩展 · 生效日期 2026-10-16 · [English below](#english)
+一瞥 YiPie 浏览器扩展 · 生效日期 2026-12-02 · [English below](#english)
 
 ## 简体中文
 
@@ -26,7 +26,7 @@
 
 ### 你的模型服务
 
-网页内容会发给你选择的服务（例如 OpenAI、DeepSeek、OpenRouter，或本机的 Ollama）。那个服务如何处理这些数据，由它自己的隐私政策决定，与本扩展无关。访问某个服务地址的权限，在你保存这个模型配置时由浏览器向你申请；不再有配置使用它时，扩展会自动交还。
+网页内容会发给你选择的服务（例如 OpenAI、DeepSeek、OpenRouter，或本机的 Ollama）。那个服务如何处理这些数据，由它自己的隐私政策决定，与本扩展无关。访问某个服务地址的权限，在你保存、测试或导入用到它的模型配置，或在欢迎页检测本机模型时，由浏览器向你申请；扩展只留着已保存的配置用得到的那些：删除或改掉配置后立即交还，申请过但最后没有保存的，在你关掉设置页后（或下次启动浏览器时）交还。
 
 ### 导出与删除
 
@@ -63,7 +63,7 @@ YiPie sends the web page you are reading to an OpenAI-compatible model service *
 
 ### Your model service
 
-Page content goes to the service you choose (for example OpenAI, DeepSeek, OpenRouter, or Ollama on your own computer). How that service handles it is governed by its own privacy policy. The browser asks you for access to a service's address when you save a configuration that uses it; the extension gives that access back once no configuration uses it.
+Page content goes to the service you choose (for example OpenAI, DeepSeek, OpenRouter, or Ollama on your own computer). How that service handles it is governed by its own privacy policy. The browser asks you for access to a service's address when you save, test or import a configuration that uses it, or when the welcome page looks for local models; the extension keeps only the access your saved configurations need. Access a deleted or changed configuration no longer needs is given back at once; access asked for but never saved with a configuration is given back once you close the settings page (or the next time the browser starts).
 
 ### Export and deletion
 

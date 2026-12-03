@@ -86,7 +86,10 @@ export function isInjectableURL(url: string | undefined): boolean {
 
 /**
  * Whether `origin` is this machine, where a local model server such as Ollama
- * runs: `localhost` (and its subdomains), 127.0.0.0/8 or `[::1]`.
+ * runs: `localhost` (and its subdomains), 127.0.0.0/8 or `[::1]`. An address
+ * in 127.0.0.0/8 is four numbers, as `URL` writes every IPv4 address
+ * (`127.1` and `0x7f.1` become `127.0.0.1`): a name that only starts with
+ * `127.`, such as `127.0.0.1.nip.io`, is somewhere on the internet (#51).
  */
 export function isLocalOrigin(origin: string): boolean {
   let host: string;
@@ -96,7 +99,10 @@ export function isLocalOrigin(origin: string): boolean {
     return false;
   }
   return (
-    host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127\./.test(host)
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '[::1]' ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
   );
 }
 
