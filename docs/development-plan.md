@@ -703,7 +703,8 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 3. 追问：开头那句答案的末尾附上依据的原文，补充的要点同样附；正文没有答案时不附。
 4. 规则最后加一条自检：写完逐条检查每条要点都以 `[[…]]` 结尾、括号里的文字能在正文里原样找到，补不上就删掉这条。
 5. 核验与定位（`domain/citation.ts`）：整段原文被「」『』“”‘’"' 包住、网页里又没有这对引号时，去掉引号再找；书名号不动。
-6. 只影响还没改过 Prompt 列表的用户：列表写入之后就是用户的数据（§4.7），已改过的用户可以在设置页「从预设开始」重建。
+6. 代价是 Prompt 变长：中文「网页总结」的 system 约 900 tokens（原来约 770），英文约 990（原来约 860）。第一版写得更长（中文约 970），E2E 里 2,048 tokens 窗口的「过长裁剪」两项因此连 Prompt 都放不下而失败，于是把引用规则与自检压短到现在的长度；小窗口的本地模型能留给正文的部分会少一些。
+7. 只影响还没改过 Prompt 列表的用户：列表写入之后就是用户的数据（§4.7），已改过的用户可以在设置页「从预设开始」重建。
 
 **测量**：`npm run eval:citations`（`scripts/eval/`，单独的 Vitest 配置，不进单测与 CI）。它用真实服务跑 `scripts/eval/pages/` 里的页面（四篇虚构的中英文样例，可换成自己的文件夹），每页先总结、再问一个追问，按 `domain/citation.ts` 的 `citationCoverage` 与 `checkCitations` 打分，打印「要点带出处的比例、完全没有出处的回答数、追问首句带出处数、引用在原文中找到的比例」，所有回答写进 `.output/citation-eval/`。`YIPIE_EVAL_PROMPT_FILE=scripts/eval/baseline-v0.2.1.json` 用 v0.2.1 的旧 Prompt 跑同一组页面作对照。真实请求要 API Key，由你手动运行（AGENTS.md：真实 Key 的调用由用户验证）。
 
