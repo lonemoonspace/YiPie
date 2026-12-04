@@ -92,7 +92,7 @@ describe('the built-in prompt', () => {
     expect(CITATION.exec(SUMMARY_SYSTEM_TEMPLATE_EN)?.[1]).toBe('exact quote');
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('word for word');
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('unchanged and untranslated');
-    expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('none when no passage fits');
+    expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('every "- " point must end with');
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('do not guess');
   });
 
@@ -153,7 +153,27 @@ describe('the built-in prompts', () => {
     expect(prompt.system).toContain(
       locale === 'en' ? 'unchanged and untranslated' : '不改字、不翻译',
     );
-    expect(prompt.system).toContain(locale === 'en' ? 'none when no passage fits' : '没有就不附');
+    // Every point carries a quote, in the format line itself and in the rules,
+    // and the model checks for it before it finishes.
+    expect(prompt.system).toContain(
+      locale === 'en' ? 'every "- " point must end with' : '每条「- 」要点都必须在句末附',
+    );
+    expect(prompt.system).toMatch(
+      locale === 'en' ? /\*\*: [^"\n]*\[\[exact quote\]\]"/ : /\*\*：[^」\n]*\[\[原文片段\]\]」/,
+    );
+    expect(prompt.system).toContain(
+      locale === 'en' ? 'Before you finish, check each point' : '写完后逐条检查',
+    );
+    // A follow-up answer quotes the page too.
+    expect(prompt.system).toContain(
+      locale === 'en'
+        ? 'that ends with the [[exact quote]] it rests on'
+        : '并在这句末尾附上依据的 [[原文片段]]',
+    );
+    // A quote is a continuous passage: no ellipsis, nothing left out.
+    expect(prompt.system).toContain(
+      locale === 'en' ? 'never shortened or joined with an ellipsis' : '不用省略号拼接',
+    );
   });
 
   it('returns fresh objects each time', () => {
