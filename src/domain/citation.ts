@@ -100,7 +100,86 @@ export function checkCitations(answer: string, text: string): CitationCheck | nu
   return { found, total, matched };
 }
 
+/** How much of an answer is backed by quotes of the page. */
+export interface CitationCoverage {
+  /** List items (`- `, `* `, `+ `, `1. `) outside code blocks. */
+  points: number;
+  /** Of those, the ones that carry at least one quote. */
+  cited: number;
+  /** Whether the first line, the `> ` conclusion or answer, carries a quote. */
+  leadCited: boolean;
+  /** Quotes outside code blocks, a quote made twice counting twice. */
+  quotes: number;
+}
+
+const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+\S/;
+const FENCE = /^\s{0,3}(?:```|~~~)/;
+
+/**
+ * Counts the points of `answer` and how many quote the page
+ * (docs/development-plan.md §4.6): the built-in prompts ask for a quote at
+ * the end of every point, and this measures how far a model follows that.
+ */
+export function citationCoverage(answer: string): CitationCoverage {
+  let points = 0;
+  let cited = 0;
+  let quotes = 0;
+  let lead: boolean | null = null;
+  let inFence = false;
+  for (const line of answer.split('\n')) {
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const count = countQuotes(line);
+    quotes += count;
+    if (lead === null && line.trim() !== '') lead = count > 0;
+    if (!LIST_ITEM.test(line)) continue;
+    points += 1;
+    if (count > 0) cited += 1;
+  }
+  return { points, cited, leadCited: lead === true, quotes };
+}
+
+/** Quotes in `line` that are not blank. */
+function countQuotes(line: string): number {
+  let count = 0;
+  for (const [, passage = ''] of line.matchAll(CITATIONS)) if (passage.trim() !== '') count += 1;
+  return count;
+}
+
+/**
+ * Quotation marks a model may wrap a passage in although the prompt says not
+ * to: 「…」, 『…』, “…”, ‘…’, "…" and '…'. Book-title marks 《…》 are left
+ * alone, since pages write them too.
+ */
+const WRAPPED = /^(?:「([^]*)」|『([^]*)』|“([^]*)”|‘([^]*)’|"([^]*)"|'([^]*)')$/u;
+
+/** The passage inside the quotation marks a model wrapped it in, or null when it is not wrapped. */
+export function unwrapQuote(quote: string): string | null {
+  const match = WRAPPED.exec(quote.trim());
+  if (match === null) return null;
+  const inner =
+    match
+      .slice(1)
+      .find((part) => part !== undefined)
+      ?.trim() ?? '';
+  return inner === '' ? null : inner;
+}
+
+/**
+ * Where `quote` occurs. A passage the model wrapped in quotation marks
+ * matches without them when the page does not have the marks itself.
+ */
 function matchQuote(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
+  const matches = matchPassage(haystack, quote, limit);
+  if (matches.length > 0) return matches;
+  const inner = unwrapQuote(quote);
+  return inner === null ? matches : matchPassage(haystack, inner, limit);
+}
+
+function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
   const parts = quote
     .split(ELLIPSIS)
     .map((part) => normalize(part))

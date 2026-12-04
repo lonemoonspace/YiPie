@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CITATION, checkCitations, findQuote, plainCitations, quotesOf } from '@/domain/citation';
+import {
+  CITATION,
+  checkCitations,
+  citationCoverage,
+  findQuote,
+  plainCitations,
+  quotesOf,
+  unwrapQuote,
+} from '@/domain/citation';
 
 /** The text a match covers, read back from the chunks. */
 function covered(chunks: string[], quote: string): string[] {
@@ -149,5 +157,49 @@ describe('checkCitations', () => {
       total: 1,
       matched: 0,
     });
+  });
+});
+
+describe('quotes wrapped in quotation marks', () => {
+  it('match without the marks when the page lacks them', () => {
+    const text = '一瞥把当前网页交给模型服务。';
+    expect(checkCitations('要点 [[「把当前网页交给模型服务」]]', text)?.matched).toBe(1);
+    expect(checkCitations('point [["交给模型服务"]]', text)?.matched).toBe(1);
+    expect(covered([text], '“交给模型服务”')).toEqual(['交给模型服务']);
+  });
+
+  it('match with the marks when the page has them', () => {
+    expect(covered(['他说「好」。'], '「好」')).toEqual(['「好」']);
+  });
+
+  it('leave book-title marks and lone marks alone', () => {
+    expect(unwrapQuote('《三体》')).toBeNull();
+    expect(unwrapQuote('「只有开头')).toBeNull();
+    expect(unwrapQuote('「」')).toBeNull();
+    expect(unwrapQuote(' 『内文』 ')).toBe('内文');
+  });
+});
+
+describe('citationCoverage', () => {
+  it('counts the points and the ones that quote the page', () => {
+    const answer = [
+      '> 结论一句话 [[原文一]]',
+      '',
+      '- **甲**：说明 [[原文二]]',
+      '- **乙**：说明',
+      '1. 第一步 [[原文三]] [[原文四]]',
+      '',
+      '普通段落 [[原文五]]',
+    ].join('\n');
+    expect(citationCoverage(answer)).toEqual({ points: 3, cited: 2, leadCited: true, quotes: 5 });
+  });
+
+  it('skips list items inside code blocks, and an empty quote', () => {
+    const answer = ['> 结论', '```', '- [[不算]]', '```', '- 要点 [[ ]]'].join('\n');
+    expect(citationCoverage(answer)).toEqual({ points: 1, cited: 0, leadCited: false, quotes: 0 });
+  });
+
+  it('is all zero for an empty answer', () => {
+    expect(citationCoverage('')).toEqual({ points: 0, cited: 0, leadCited: false, quotes: 0 });
   });
 });
