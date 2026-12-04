@@ -2,7 +2,12 @@
 // points of an answer quote the page, and how many quotes the page has. The
 // runner in scripts/eval sends the requests; everything here is pure, so it
 // has unit tests.
-import { checkCitations, citationCoverage, type CitationCoverage } from '@/domain/citation';
+import {
+  checkCitations,
+  citationCoverage,
+  outsideCodeBlocks,
+  type CitationCoverage,
+} from '@/domain/citation';
 
 /** A page to summarize: a text file with `key: value` lines, `---`, then the text. */
 export interface EvalPage {
@@ -52,7 +57,8 @@ export interface AnswerScore extends CitationCoverage {
 
 export function scoreAnswer(answer: string, text: string): AnswerScore {
   const coverage = citationCoverage(answer);
-  const check = checkCitations(answer, text);
+  // Both counts skip code blocks, so `verified` never exceeds `quotes`.
+  const check = checkCitations(outsideCodeBlocks(answer), text);
   const unverified =
     check === null ? [] : Object.keys(check.found).filter((quote) => check.found[quote] !== true);
   return { ...coverage, verified: check?.matched ?? 0, unverified };
@@ -124,7 +130,10 @@ export function summarize(records: readonly EvalRecord[]): EvalRow[] {
     if (score.quotes === 0) row.bare += 1;
     if (score.leadCited) row.leadCited += 1;
   }
-  return [...rows.values()];
+  const order = (row: EvalRow) => [row.model, row.prompt, row.kind].join('\u0000');
+  return [...rows.values()].sort((a, b) =>
+    order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0,
+  );
 }
 
 function percent(part: number, whole: number): string {
@@ -154,7 +163,8 @@ export function formatTable(rows: readonly EvalRow[]): string {
     row.failed === 0 ? String(row.answers) : `${row.answers} (+${row.failed} failed)`,
     row.points === 0 ? '–' : `${row.cited}/${row.points} ${percent(row.cited, row.points)}`,
     `${row.bare}/${row.answers}`,
-    `${row.leadCited}/${row.answers}`,
+    // A summary's first line is the conclusion, which the prompts say not to quote.
+    row.kind === 'follow-up' ? `${row.leadCited}/${row.answers}` : '–',
     row.quotes === 0 ? '–' : `${row.verified}/${row.quotes} ${percent(row.verified, row.quotes)}`,
   ]);
   const widths = head.map((title, column) =>

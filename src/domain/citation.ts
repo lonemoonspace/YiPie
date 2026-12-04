@@ -125,13 +125,7 @@ export function citationCoverage(answer: string): CitationCoverage {
   let cited = 0;
   let quotes = 0;
   let lead: boolean | null = null;
-  let inFence = false;
-  for (const line of answer.split('\n')) {
-    if (FENCE.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
+  for (const line of outsideCodeBlocks(answer).split('\n')) {
     const count = countQuotes(line);
     quotes += count;
     if (lead === null && line.trim() !== '') lead = count > 0;
@@ -140,6 +134,23 @@ export function citationCoverage(answer: string): CitationCoverage {
     if (count > 0) cited += 1;
   }
   return { points, cited, leadCited: lead === true, quotes };
+}
+
+/**
+ * `answer` without its fenced code blocks, the fence lines included. A
+ * heuristic for measuring, not the renderer's parse: a fence is a line that
+ * starts with up to three spaces and ``` or ~~~, and any such line opens or
+ * closes one, whatever its length or marks; code indented by four spaces is
+ * kept.
+ */
+export function outsideCodeBlocks(answer: string): string {
+  const kept: string[] = [];
+  let inFence = false;
+  for (const line of answer.split('\n')) {
+    if (FENCE.test(line)) inFence = !inFence;
+    else if (!inFence) kept.push(line);
+  }
+  return kept.join('\n');
 }
 
 /** Quotes in `line` that are not blank. */
@@ -151,10 +162,17 @@ function countQuotes(line: string): number {
 
 /**
  * Quotation marks a model may wrap a passage in although the prompt says not
- * to: 「…」, 『…』, “…”, ‘…’, "…" and '…'. Book-title marks 《…》 are left
- * alone, since pages write them too.
+ * to: 「…」, 『…』, “…”, ‘…’ and "…". Book-title marks 《…》 are left alone,
+ * since pages write them too, and so is '…', which is as often an apostrophe.
  */
-const WRAPPED = /^(?:「([^]*)」|『([^]*)』|“([^]*)”|‘([^]*)’|"([^]*)"|'([^]*)')$/u;
+const WRAPPED = /^(?:「([^]*)」|『([^]*)』|“([^]*)”|‘([^]*)’|"([^]*)")$/u;
+
+/**
+ * Shortest passage, in characters other than whitespace, worth matching
+ * without its marks: a word or two would be found almost anywhere, and
+ * marked as found or shown in the wrong place.
+ */
+const MIN_UNWRAPPED = 4;
 
 /** The passage inside the quotation marks a model wrapped it in, or null when it is not wrapped. */
 export function unwrapQuote(quote: string): string | null {
@@ -165,7 +183,7 @@ export function unwrapQuote(quote: string): string | null {
       .slice(1)
       .find((part) => part !== undefined)
       ?.trim() ?? '';
-  return inner === '' ? null : inner;
+  return [...inner.replace(/\s+/gu, '')].length < MIN_UNWRAPPED ? null : inner;
 }
 
 /**

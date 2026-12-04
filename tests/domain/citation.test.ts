@@ -4,6 +4,7 @@ import {
   checkCitations,
   citationCoverage,
   findQuote,
+  outsideCodeBlocks,
   plainCitations,
   quotesOf,
   unwrapQuote,
@@ -168,6 +169,10 @@ describe('quotes wrapped in quotation marks', () => {
     expect(covered([text], '“交给模型服务”')).toEqual(['交给模型服务']);
   });
 
+  it('stay unmatched when the passage inside is too short to tell', () => {
+    expect(checkCitations('要点 [[「模型」]]', '一瞥把当前网页交给模型服务。')?.matched).toBe(0);
+  });
+
   it('match with the marks when the page has them', () => {
     expect(covered(['他说「好」。'], '「好」')).toEqual(['「好」']);
   });
@@ -176,7 +181,12 @@ describe('quotes wrapped in quotation marks', () => {
     expect(unwrapQuote('《三体》')).toBeNull();
     expect(unwrapQuote('「只有开头')).toBeNull();
     expect(unwrapQuote('「」')).toBeNull();
-    expect(unwrapQuote(' 『内文』 ')).toBe('内文');
+    expect(unwrapQuote(' 『一段内文』 ')).toBe('一段内文');
+    // '…' is as often an apostrophe; a word or two would match almost anywhere.
+    expect(unwrapQuote("'交给模型服务'")).toBeNull();
+    expect(unwrapQuote('「好」')).toBeNull();
+    expect(unwrapQuote('“a b c”')).toBeNull();
+    expect(unwrapQuote('“a b c d”')).toBe('a b c d');
   });
 });
 
@@ -201,5 +211,11 @@ describe('citationCoverage', () => {
 
   it('is all zero for an empty answer', () => {
     expect(citationCoverage('')).toEqual({ points: 0, cited: 0, leadCited: false, quotes: 0 });
+  });
+});
+
+describe('outsideCodeBlocks', () => {
+  it('drops fenced blocks with their fences, and keeps the rest', () => {
+    expect(outsideCodeBlocks('甲\n```\n- [[乙]]\n```\n丙\n~~~js\n丁\n~~~')).toBe('甲\n丙');
   });
 });

@@ -48,17 +48,20 @@ function list(value: string | undefined): string[] {
     .filter((item) => item !== '');
 }
 
-async function loadPrompts(): Promise<Record<Locale, PromptConfig[]>> {
+/** The prompts to try in each language; a prompt file may give only one language. */
+type Prompts = Partial<Record<Locale, PromptConfig[]>>;
+
+async function loadPrompts(): Promise<Prompts> {
   const file = env.YIPIE_EVAL_PROMPT_FILE;
-  const all: Record<Locale, PromptConfig[]> =
+  const all: Prompts =
     file === undefined || file === ''
       ? { 'zh-Hans': builtinPrompts('zh-Hans'), en: builtinPrompts('en') }
-      : (JSON.parse(await readFile(file, 'utf8')) as Record<Locale, PromptConfig[]>);
+      : (JSON.parse(await readFile(file, 'utf8')) as Prompts);
   const wanted = list(env.YIPIE_EVAL_PROMPTS);
   if (wanted.length === 0) return all;
   return {
-    'zh-Hans': all['zh-Hans'].filter((prompt) => wanted.includes(prompt.id)),
-    en: all.en.filter((prompt) => wanted.includes(prompt.id)),
+    'zh-Hans': (all['zh-Hans'] ?? []).filter((prompt) => wanted.includes(prompt.id)),
+    en: (all.en ?? []).filter((prompt) => wanted.includes(prompt.id)),
   };
 }
 
@@ -173,7 +176,7 @@ test.runIf(configured)('citation coverage', async () => {
   for (const model of list(env.YIPIE_EVAL_MODELS))
     for (const page of pages) {
       const locale = localeOf(page);
-      for (const prompt of prompts[locale])
+      for (const prompt of prompts[locale] ?? [])
         for (let run = 1; run <= runs; run += 1) jobs.push({ model, prompt, locale, page, run });
     }
   const concurrency = Number(env.YIPIE_EVAL_CONCURRENCY ?? '2') || 2;
@@ -195,7 +198,9 @@ test.runIf(configured)('citation coverage', async () => {
   expect(records.length).toBeGreaterThan(0);
 });
 
-test.skipIf(configured)(
-  'citation coverage (set YIPIE_EVAL_BASE_URL and YIPIE_EVAL_MODELS to run)',
-  () => {},
-);
+// Fails rather than skips, so a run without settings is not mistaken for one that passed.
+test.skipIf(configured)('citation coverage needs settings', () => {
+  throw new Error(
+    'Set YIPIE_EVAL_BASE_URL and YIPIE_EVAL_MODELS (and YIPIE_EVAL_API_KEY for a hosted service); see the top of scripts/eval/citations.eval.ts.',
+  );
+});
