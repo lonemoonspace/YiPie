@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CITATION, checkCitations, findQuote, plainCitations, quotesOf } from '@/domain/citation';
+import {
+  CITATION,
+  checkCitations,
+  citationCoverage,
+  findQuote,
+  outsideCodeBlocks,
+  plainCitations,
+  quotesOf,
+  unwrapQuote,
+} from '@/domain/citation';
 
 /** The text a match covers, read back from the chunks. */
 function covered(chunks: string[], quote: string): string[] {
@@ -149,5 +158,64 @@ describe('checkCitations', () => {
       total: 1,
       matched: 0,
     });
+  });
+});
+
+describe('quotes wrapped in quotation marks', () => {
+  it('match without the marks when the page lacks them', () => {
+    const text = '一瞥把当前网页交给模型服务。';
+    expect(checkCitations('要点 [[「把当前网页交给模型服务」]]', text)?.matched).toBe(1);
+    expect(checkCitations('point [["交给模型服务"]]', text)?.matched).toBe(1);
+    expect(covered([text], '“交给模型服务”')).toEqual(['交给模型服务']);
+  });
+
+  it('stay unmatched when the passage inside is too short to tell', () => {
+    expect(checkCitations('要点 [[「模型」]]', '一瞥把当前网页交给模型服务。')?.matched).toBe(0);
+  });
+
+  it('match with the marks when the page has them', () => {
+    expect(covered(['他说「好」。'], '「好」')).toEqual(['「好」']);
+  });
+
+  it('leave book-title marks and lone marks alone', () => {
+    expect(unwrapQuote('《三体》')).toBeNull();
+    expect(unwrapQuote('「只有开头')).toBeNull();
+    expect(unwrapQuote('「」')).toBeNull();
+    expect(unwrapQuote(' 『一段内文』 ')).toBe('一段内文');
+    // '…' is as often an apostrophe; a word or two would match almost anywhere.
+    expect(unwrapQuote("'交给模型服务'")).toBeNull();
+    expect(unwrapQuote('「好」')).toBeNull();
+    expect(unwrapQuote('“a b c”')).toBeNull();
+    expect(unwrapQuote('“a b c d”')).toBe('a b c d');
+  });
+});
+
+describe('citationCoverage', () => {
+  it('counts the points and the ones that quote the page', () => {
+    const answer = [
+      '> 结论一句话 [[原文一]]',
+      '',
+      '- **甲**：说明 [[原文二]]',
+      '- **乙**：说明',
+      '1. 第一步 [[原文三]] [[原文四]]',
+      '',
+      '普通段落 [[原文五]]',
+    ].join('\n');
+    expect(citationCoverage(answer)).toEqual({ points: 3, cited: 2, leadCited: true, quotes: 5 });
+  });
+
+  it('skips list items inside code blocks, and an empty quote', () => {
+    const answer = ['> 结论', '```', '- [[不算]]', '```', '- 要点 [[ ]]'].join('\n');
+    expect(citationCoverage(answer)).toEqual({ points: 1, cited: 0, leadCited: false, quotes: 0 });
+  });
+
+  it('is all zero for an empty answer', () => {
+    expect(citationCoverage('')).toEqual({ points: 0, cited: 0, leadCited: false, quotes: 0 });
+  });
+});
+
+describe('outsideCodeBlocks', () => {
+  it('drops fenced blocks with their fences, and keeps the rest', () => {
+    expect(outsideCodeBlocks('甲\n```\n- [[乙]]\n```\n丙\n~~~js\n丁\n~~~')).toBe('甲\n丙');
   });
 });

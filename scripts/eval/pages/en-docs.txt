@@ -1,0 +1,55 @@
+title: tidyfs: Getting started
+url: https://example.com/docs/tidyfs/getting-started
+lang: en
+question: How do I undo a cleanup run?
+---
+# tidyfs: Getting started
+
+(This page is a made-up tool's documentation, written for YiPie's citation evaluation.)
+
+tidyfs is a command-line tool that finds duplicate and stale files in a folder and moves them to a holding area, where they stay for 30 days before they are deleted for good. It never deletes a file directly.
+
+## Install
+
+tidyfs runs on Linux, macOS and Windows and needs Python 3.10 or later. Install it with pip:
+
+pip install tidyfs
+
+Check the installation with `tidyfs --version`. The current release is 2.4.1.
+
+## Your first scan
+
+A scan only reads files; it changes nothing. Run it on the folder you want to tidy:
+
+tidyfs scan ~/Downloads
+
+The scan groups files that have the same content, using a SHA-256 hash of each file, and lists files that have not been opened for more than 180 days. On a folder of 50,000 files, a first scan takes about two minutes on an SSD; later scans reuse a cache and usually finish in under ten seconds.
+
+## Cleaning up
+
+When the report looks right, run the cleanup:
+
+tidyfs clean ~/Downloads
+
+For each group of duplicates, tidyfs keeps the oldest copy and moves the others to the holding area at ~/.tidyfs/holding. Stale files are moved there too unless you pass --keep-stale. Every run writes a journal file, named after the time of the run, that records where each file came from.
+
+## Undoing a run
+
+Any cleanup can be undone while its files are still in the holding area. List the past runs with `tidyfs history`, then restore one by its run ID:
+
+tidyfs restore 2024-05-01T10-32-07
+
+Restoring moves every file of that run back to where it was. If a file with the same name has appeared there since, tidyfs leaves the held copy in place and reports a conflict instead of overwriting anything.
+
+## Options
+
+Option | Default | What it does
+--min-size | 1 KB | Skip files smaller than this
+--stale-days | 180 | Days without opening before a file counts as stale
+--keep-stale | off | Only handle duplicates, never stale files
+--dry-run | off | Print what clean would do without moving anything
+--hold-days | 30 | Days a file stays in the holding area
+
+## Limits
+
+tidyfs does not follow symbolic links, and it skips files it cannot read rather than stopping. Network drives work but are slow, because every file must be read in full to hash it.

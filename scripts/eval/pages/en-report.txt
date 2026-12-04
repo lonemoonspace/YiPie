@@ -1,0 +1,46 @@
+title: Four-day week pilot: final report from 41 companies
+url: https://example.com/reports/four-day-week-2025
+lang: en
+question: Did any companies drop the four-day week, and why?
+---
+# Four-day week pilot: final report from 41 companies
+
+(This report is fictional, written for YiPie's citation evaluation. The companies, people and numbers are made up.)
+
+## Summary
+
+Between February and November, 41 companies with a combined 2,870 employees moved to a four-day, 32-hour week with no cut in pay. The pilot was run by the Harbor Work Institute, which surveyed staff before the trial, at its midpoint and at its end, and collected revenue, hiring and sick-leave figures from each employer.
+
+At the end of the trial, 36 of the 41 companies said they would keep the four-day week, 3 said they would keep it for some teams only, and 2 returned to five days. Average revenue across the companies rose 6.2% compared with the same months a year earlier, broadly in line with their sectors. Sick days fell by 31%, and the number of employees who left fell from 94 in the year before the trial to 61 during it.
+
+## How the pilot worked
+
+Each company chose its own model. Twenty-two companies gave everyone the same day off, usually Friday. Fourteen staggered days off so that the business stayed open five days a week. The remaining five used an annualized model, in which staff worked 32 hours a week on average across the year, with longer weeks in busy seasons.
+
+Before the trial, every company spent eight weeks preparing. Most of that time went into meetings: 33 companies cut the default length of meetings, typically from 60 minutes to 30, and 19 introduced at least one day a week with no internal meetings at all.
+
+## What employees reported
+
+Staff answered the same questionnaire three times. The share of employees who said they felt burned out fell from 47% at the start to 29% at the end. Those who reported sleeping fewer than six hours on a typical night fell from 21% to 14%. Asked how much they would need to be paid to go back to a five-day week, 58% named a raise of more than 20%, and 13% said no amount of money would be enough.
+
+Not every result was positive. In the midpoint survey, 24% of managers said they were working on their day off to keep up, and in customer-facing roles 18% of staff said the work felt more intense than before. By the final survey these figures had fallen to 15% and 12%.
+
+## Results by sector
+
+Sector | Companies | Kept four-day week | Revenue change
+Software and IT | 12 | 12 | +8.1%
+Marketing and media | 9 | 8 | +5.4%
+Professional services | 8 | 7 | +4.9%
+Manufacturing | 5 | 4 | +3.2%
+Healthcare | 4 | 3 | +2.7%
+Retail and hospitality | 3 | 2 | -1.5%
+
+## The companies that stopped
+
+Two companies went back to a five-day week before the trial ended. A small furniture maker said it could not keep its workshop staffed while honoring delivery dates, because its 14 craftspeople could not cover for each other. A restaurant group with three sites said customers expected it to be open seven days a week and that hiring extra staff to cover the fifth day would have cost more than it could absorb.
+
+The three companies that kept the four-day week for some teams only were all in healthcare and retail, where shifts already had to cover evenings and weekends.
+
+## What the institute recommends
+
+The institute's authors write that the four-day week "works best where work is measured by output rather than hours at a desk". They recommend that companies considering it start with a trial of at least six months, measure a small number of outcomes agreed in advance, and redesign meetings before changing the schedule rather than after.

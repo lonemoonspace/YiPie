@@ -27,6 +27,7 @@
     "check:bundle": "node scripts/check-bundle-budget.ts",
     "verify:release": "node scripts/verify-release.ts",
     "test:e2e": "playwright test",
+    "eval:citations": "vitest run --config vitest.eval.config.ts",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
