@@ -16,6 +16,7 @@
 //   YIPIE_EVAL_CONCURRENCY  requests at once (default: 2)
 //
 // It prints a table and writes every answer to .output/citation-eval/.
+// Behind an HTTPS proxy, Node's fetch needs NODE_USE_ENV_PROXY=1 (Node 22.21 and later).
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from 'vitest';

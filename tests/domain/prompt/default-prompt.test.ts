@@ -93,7 +93,7 @@ describe('the built-in prompt', () => {
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('word for word');
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('unchanged and untranslated');
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain(
-      'every "- " point must end with one [[exact quote]]',
+      'point and numbered step must end with one [[exact quote]]',
     );
     expect(SUMMARY_SYSTEM_TEMPLATE_EN).toContain('do not guess');
   });
@@ -159,8 +159,8 @@ describe('the built-in prompts', () => {
     // and the model checks for it before it finishes.
     expect(prompt.system).toContain(
       locale === 'en'
-        ? 'every "- " point must end with one [[exact quote]]'
-        : '每条「- 」要点都必须在句末附一处原文',
+        ? 'point and numbered step must end with one [[exact quote]]'
+        : '每条「- 」要点和编号步骤都必须在句末附一处原文',
     );
     expect(prompt.system).toMatch(
       locale === 'en' ? /\*\*: [^"\n]*\[\[exact quote\]\]"/ : /\*\*：[^」\n]*\[\[原文片段\]\]」/,
