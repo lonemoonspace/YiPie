@@ -21,6 +21,7 @@
 | `npm run zip`            | 构建并打包到 `.output/yipie-<版本>-chrome.zip`（发版用）                      |
 | `npm run verify:release` | 按计划 §4.7 第 6 步检查发布包（先 zip）：版本、权限、无 source map / `.env` / 测试残留 / E2E 钩子，且 zip 与构建目录一致 |
 | `npm run test:e2e`       | Playwright 在真实 Chromium 里加载 E2E 构建（先 build:e2e）                   |
+| `npm run eval:citations` | 用真实模型服务量出处覆盖率（`scripts/eval/`，环境变量见文件头；要 Key，由用户手动跑，不进 CI） |
 | `npm run format`         | 用 Prettier 改写格式（Markdown 不在格式检查范围内）                           |
 
 CI（`.github/workflows/quality.yml`）在每次 push / PR 上依次跑：gate → build → 两项检查 → zip + verify:release → build:e2e → E2E。两项检查只针对生产构建，其中 check:manifest 会确认 E2E 专用的主机权限和触发入口没有混进来，check:bundle 还会确认 SW 与内容脚本里没有扩展页面的消息。全部通过后，生产构建作为测试包上传（运行页面上的 artifact `yipie-chrome-<提交>`，保留 14 天）：给用户的测试包从这里取，不必从会话里发文件。
