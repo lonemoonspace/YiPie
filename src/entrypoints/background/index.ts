@@ -117,6 +117,7 @@ export default defineBackground(() => {
       'models.remove': ({ id }) => models.remove(id),
       'models.move': ({ id, direction }) => models.move(id, direction),
       'models.setDefault': ({ id }) => models.setDefault(id),
+      'models.addAsDefault': (draft) => models.addAsDefault(draft),
       'models.current': () => models.current(),
       'models.choose': ({ id, model }, context) =>
         whileAttached(context, () => models.chooseUnqueued(id, model)),

@@ -184,6 +184,52 @@ describe('model configurations: changes', () => {
 });
 
 describe('model configurations: the default', () => {
+  it('adds a configuration and makes it the default in one change (#54)', async () => {
+    const { models, store } = setup({
+      ...list(openai),
+      [SELECTION_KEY]: { version: 1, data: { defaultModelId: 'a', defaultPromptId: null } },
+    });
+
+    const view = await models.addAsDefault(
+      draft({ baseURL: 'http://localhost:11434/v1', model: 'm' }),
+    );
+
+    expect(view).toMatchObject({ defaultId: 'id-1' });
+    expect(ids(view)).toEqual(['a', 'id-1']);
+    expect(store.dump()[SELECTION_KEY]).toMatchObject({ data: { defaultModelId: 'id-1' } });
+  });
+
+  it('adds nothing when the new configuration cannot become the default (#54)', async () => {
+    const inner = createMemoryStore(list(openai));
+    let failures = 1;
+    const store = {
+      ...inner,
+      set: (key: StorageKey, value: unknown) =>
+        key === SELECTION_KEY && failures-- > 0
+          ? Promise.reject(new Error('Quota exceeded'))
+          : inner.set(key, value),
+    };
+    const models = createModelConfigsService(store, createQueue(), { newId: () => 'new' });
+    const local = draft({ baseURL: 'http://localhost:11434/v1', model: 'm' });
+
+    await expect(models.addAsDefault(local)).rejects.toThrow('Quota exceeded');
+    expect(ids(await models.list())).toEqual(['a']);
+
+    // The retry adds it once.
+    expect(ids(await models.addAsDefault(local))).toEqual(['a', 'new']);
+  });
+
+  it('refuses to add as the default, writing nothing, when the default is read-only (#54)', async () => {
+    const newer = { version: 2, data: { defaultModelId: null, defaultPromptId: null } };
+    const stored = { ...list(openai), [SELECTION_KEY]: newer };
+    const { models, store } = setup(stored);
+
+    await expect(
+      models.addAsDefault(draft({ baseURL: 'http://localhost:11434/v1', model: 'm' })),
+    ).rejects.toBeInstanceOf(ReadOnlyRecordError);
+    expect(store.dump()).toEqual(stored);
+  });
+
   it('stores the chosen default', async () => {
     const { models, store } = setup(list(openai, deepseek));
 
@@ -397,6 +443,37 @@ describe('model configurations: what the panel gets', () => {
     await expect(models.move('a', 'down')).rejects.toThrow('Quota exceeded');
 
     expect((await models.list()).items.map(({ id }) => id)).toEqual(['a', 'b']);
+  });
+
+  it('refuses a pick before renaming anything when the default is read-only (#54)', async () => {
+    const newer = { version: 2, data: { defaultModelId: null, defaultPromptId: null } };
+    const stored = {
+      ...list(keyed('a', 'sk-a'), config('b', 'https://api.example.com/v1', { menuModels: ['x'] })),
+      [SELECTION_KEY]: newer,
+    };
+    const { models, store } = setup(stored);
+
+    await expect(models.choose('b', 'x')).rejects.toBeInstanceOf(ReadOnlyRecordError);
+    expect(store.dump()).toEqual(stored);
+  });
+
+  it('puts the model name back when storing the default fails (#54)', async () => {
+    const before = config('b', 'https://api.example.com/v1', { menuModels: ['x'] });
+    const inner = createMemoryStore(list(keyed('a', 'sk-a'), before));
+    const store = {
+      ...inner,
+      set: (key: StorageKey, value: unknown) =>
+        key === SELECTION_KEY ? Promise.reject(new Error('Quota exceeded')) : inner.set(key, value),
+    };
+    const models = createModelConfigsService(store, createQueue());
+
+    await expect(models.choose('b', 'x')).rejects.toThrow('Quota exceeded');
+
+    expect(inner.dump()[MODEL_CONFIGS_KEY]).toEqual({
+      version: 1,
+      data: [keyed('a', 'sk-a'), before],
+    });
+    expect(inner.dump()[SELECTION_KEY]).toBeUndefined();
   });
 
   it('writes nothing to the list when the picked name is already in use', async () => {

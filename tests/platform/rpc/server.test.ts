@@ -76,6 +76,7 @@ function setup(
     'models.remove': vi.fn(() => Promise.resolve(models)),
     'models.move': vi.fn(() => Promise.resolve(models)),
     'models.setDefault': vi.fn(() => Promise.resolve(models)),
+    'models.addAsDefault': vi.fn(() => Promise.resolve(models)),
     'models.current': vi.fn(() => Promise.resolve(panelModels)),
     'models.choose': vi.fn(() => Promise.resolve(panelModels)),
     'models.disableStreamUsage': vi.fn(() => Promise.resolve(panelModels)),
@@ -312,6 +313,7 @@ describe('RPC dispatcher: model configurations', () => {
     ['models.remove', { id: 'a' }],
     ['models.move', { id: 'a', direction: 'up' }],
     ['models.setDefault', { id: 'a' }],
+    ['models.addAsDefault', { baseURL: 'http://localhost:11434/v1', model: 'm' }],
   ] as const)('accepts %s only from the settings page', async (method, input) => {
     const { dispatch, handlers } = setup();
 

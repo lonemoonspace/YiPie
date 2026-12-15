@@ -210,6 +210,13 @@ export const RPC_METHODS = {
     output: ModelConfigsView,
     callers: ['options'],
   },
+  // The first-run page's save: add and make it the default in one change, so
+  // a failure in between cannot leave a copy behind for a retry to add again (#54).
+  'models.addAsDefault': {
+    input: ModelConfigDraft,
+    output: ModelConfigsView,
+    callers: ['options'],
+  },
   'models.update': {
     input: updateInput(ModelConfigPatch),
     output: ModelConfigsView,

@@ -130,6 +130,28 @@ describe('repo writes', () => {
     expect(backups[0]?.raw).toEqual(broken);
   });
 
+  it('adds no backup when a change to an unreadable value is rejected (#53)', async () => {
+    const broken = { version: 2, data: { count: 'many' } };
+    const { repo, store } = setup(broken);
+
+    for (let i = 0; i < 4; i += 1) {
+      await expect(
+        repo.update(() => {
+          throw new Error('not found');
+        }),
+      ).rejects.toThrow('not found');
+      await expect(repo.update(() => ({ count: 1.5, label: 'x' }))).rejects.toThrow();
+    }
+
+    expect(store.dump()[KEY]).toEqual(broken);
+    expect(await readQuarantine(store, KEY)).toEqual([]);
+
+    await repo.update((current) => ({ ...current, label: 'fixed' }));
+    const backups = await readQuarantine(store, KEY);
+    expect(backups).toHaveLength(1);
+    expect(backups[0]?.raw).toEqual(broken);
+  });
+
   it('does not back anything up when the stored value was fine', async () => {
     const { repo, store } = setup({ version: 2, data: { count: 1, label: 'ok' } });
 
