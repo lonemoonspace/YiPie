@@ -108,8 +108,12 @@ export interface Conversation {
   open: (mode?: PanelMode) => Promise<void>;
   /** Starts over with a new summary of the page. */
   summarize: () => void;
-  /** Asks a follow-up question about the page. */
-  ask: (question: string) => void;
+  /**
+   * Asks a follow-up question about the page. False when it cannot be asked
+   * now (blank, nothing answered yet, or a request in flight): nothing
+   * happens, and the question stays where the user typed it (#56).
+   */
+  ask: (question: string) => boolean;
   /**
    * Runs the latest turn again. With `cut`, a page sent as it is (`nothing`)
    * is cut this once; the setting stays as it is.
@@ -620,8 +624,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
     ask(question) {
       const text = question.trim();
-      if (text === '' || run !== null || history.length === 0) return;
+      if (text === '' || run !== null || history.length === 0) return false;
       void start(text);
+      return true;
     },
 
     retry,

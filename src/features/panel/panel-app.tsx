@@ -493,8 +493,8 @@ function AskForm({ enabled, ask }: { enabled: boolean; ask: Conversation['ask'] 
   const hintId = useId();
   const send = () => {
     if (!ready) return;
-    ask(question);
-    setQuestion('');
+    // A question the conversation did not take stays in the box (#56).
+    if (ask(question)) setQuestion('');
   };
 
   return (

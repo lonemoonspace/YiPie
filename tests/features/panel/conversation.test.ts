@@ -19,7 +19,7 @@ import {
   type RunSetup,
   type StreamRequest,
 } from '@/features/panel/conversation';
-import { INITIAL_PANEL_STATE, reducePanel, type PanelEvent } from '@/features/panel/state';
+import { INITIAL_PANEL_STATE, canAsk, reducePanel, type PanelEvent } from '@/features/panel/state';
 import type { ModelPick } from '@/features/panel/model-switcher';
 import type { ChatOutcome } from '@/platform/llm/client';
 
@@ -857,6 +857,88 @@ describe('conversation: one request at a time', () => {
       phase: 'stopped',
       turns: [{ text: '总结', status: 'done' }],
     });
+  });
+
+  it('keeps no half summary of a run a pick dropped, when stopped before the pick is stored (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [{ texts: ['旧模型的半截'], hang: true }, answer('新模型的总结')],
+      choose: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    store();
+    await settle();
+
+    // Nothing was answered: nothing to follow up on, nothing saved.
+    expect(h.state()).toMatchObject({ phase: 'stopped', turns: [{ text: '', status: 'stopped' }] });
+    expect(canAsk(h.state())).toBe(false);
+    expect(h.conversation.ask('追问')).toBe(false);
+    expect(h.requests).toHaveLength(1);
+    expect(h.saves).toHaveLength(0);
+
+    h.conversation.retry();
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state().turns).toMatchObject([{ text: '新模型的总结', status: 'done' }]);
+  });
+
+  it('keeps the conversation as it was when a follow-up a pick dropped is stopped (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), { texts: ['半截回答'], hang: true }, answer('再问的回答')],
+      choose: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+    h.conversation.ask('问');
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    store();
+    await settle();
+
+    expect(h.state().turns).toMatchObject([
+      { question: null, text: '总结', status: 'done' },
+      { question: '问', text: '', status: 'stopped' },
+    ]);
+    expect(h.saves).toHaveLength(1);
+
+    expect(h.conversation.ask('再问')).toBe(true);
+    await settle();
+
+    expect(h.sent(2).slice(2)).toEqual([
+      { role: 'assistant', content: '总结' },
+      { role: 'user', content: '再问' },
+    ]);
+    expect(h.state().turns.map((turn) => [turn.question, turn.text])).toEqual([
+      [null, '总结'],
+      ['再问', '再问的回答'],
+    ]);
+  });
+
+  it('keeps no half summary of a run a prompt pick dropped, when stopped before the pick is stored (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [{ texts: ['旧 Prompt 的半截'], hang: true }],
+      choosePrompt: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchPrompt('p2');
+    h.conversation.stop();
+    store();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'stopped', turns: [{ text: '', status: 'stopped' }] });
+    expect(canAsk(h.state())).toBe(false);
+    expect(h.requests).toHaveLength(1);
   });
 });
 
