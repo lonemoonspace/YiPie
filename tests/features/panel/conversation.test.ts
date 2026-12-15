@@ -940,6 +940,33 @@ describe('conversation: one request at a time', () => {
     expect(canAsk(h.state())).toBe(false);
     expect(h.requests).toHaveLength(1);
   });
+
+  it('still stores the newest pick after a stop, even one that waited for an earlier pick (#57)', async () => {
+    const stores: Array<() => void> = [];
+    const h = harness({
+      scripts: [answer('总结'), answer('不该有')],
+      choose: () => new Promise((resolve) => stores.push(() => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    // Sent while the first is still on its way: it waits its turn.
+    h.conversation.switchModel({ id: 'm1' });
+    h.conversation.stop();
+    stores.shift()?.();
+    await settle();
+    stores.shift()?.();
+    await settle();
+
+    // A pick changes the default the user chose in the menu; a stop ends
+    // the conversation's request, not the pick. The newest pick is stored,
+    // as the menu shows, and nothing runs after it.
+    expect(h.choose.mock.calls).toEqual([[{ id: 'm2' }], [{ id: 'm1' }]]);
+    expect(h.requests).toHaveLength(1);
+    expect(h.state()).toMatchObject({ phase: 'stopped', modelId: 'm1' });
+  });
 });
 
 describe('conversation: usage', () => {
@@ -1247,6 +1274,108 @@ describe('conversation: the model menu', () => {
     expect(h.choose).toHaveBeenLastCalledWith({ id: 'm2' });
     expect(h.requests).toHaveLength(2);
     expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+  });
+
+  it('puts the menu back on the stored default when a pick fails after a stop (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    const h = harness({
+      scripts: [answer('总结')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    await settle();
+    expect(h.state().modelId).toBe('m2');
+    refuse(new Error('read-only'));
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'stopped', modelId: 'm1', problem: null });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('does not let a pick that fails after a stop take over the newer prompt pick (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    let storePrompt: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('速读的总结'), answer('再来一次')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    refuse(new Error('read-only'));
+    await settle();
+
+    // The stop gave up on the model pick: its failure is not the prompt pick's.
+    expect(h.state()).toMatchObject({ phase: 'extracting', problem: null });
+
+    storePrompt();
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['速读的总结']);
+
+    // Retry answers the turn again; it does not make the failed model pick again.
+    h.conversation.retry();
+    await settle();
+    expect(h.choose).toHaveBeenCalledTimes(1);
+    expect(h.requests).toHaveLength(3);
+  });
+
+  it('goes on with a prompt pick stored before an older model pick fails (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('速读的总结')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    // The prompt is stored; the new summary waits for the model pick still on its way.
+    expect(h.requests).toHaveLength(1);
+
+    refuse(new Error('read-only'));
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['速读的总结']);
+  });
+
+  it('still reports a model pick that fails along with a prompt pick made just before it', async () => {
+    let storePrompt: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('不该有')],
+      choose: () => Promise.reject(new Error('read-only')),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchPrompt('p2');
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+
+    expect(h.state()).toMatchObject({
+      phase: 'error',
+      problem: { kind: 'switch', detail: 'read-only' },
+    });
+    storePrompt();
+    await settle();
+    expect(h.requests).toHaveLength(1);
   });
 });
 
