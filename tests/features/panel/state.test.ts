@@ -283,6 +283,24 @@ describe('reducePanel: a conversation', () => {
     expect(canAsk(picked)).toBe(false);
   });
 
+  it('drops what the run in flight had shown when a model is picked: the turn starts again (#56)', () => {
+    const streaming = play([
+      summary,
+      requesting,
+      { type: 'reasoning', text: '想' },
+      { type: 'text', text: '半截' },
+    ]);
+    const picked = play([{ type: 'select', modelId: 'd' }], streaming);
+
+    expect(picked.turns).toEqual([
+      { question: null, text: '', reasoning: '', status: 'pending', usage: null, cut: null },
+    ]);
+    // Stopped before the pick is stored: nothing was answered.
+    const stopped = play([{ type: 'stopped', usage: null }], picked);
+    expect(stopped.turns).toMatchObject([{ text: '', status: 'stopped' }]);
+    expect(canAsk(stopped)).toBe(false);
+  });
+
   it('leaves a finished turn alone when the menu then fails', () => {
     const state = play(
       [
@@ -322,6 +340,19 @@ describe('reducePanel: the prompt menu', () => {
 
     expect(picked).toMatchObject({ phase: 'extracting', promptId: 'p2', problem: null });
     expect(picked.turns).toHaveLength(1);
+  });
+
+  it('drops what the run in flight had shown when a prompt is picked, keeping the turns before it (#56)', () => {
+    const streaming = play(
+      [{ type: 'start', question: '问', keep: 1 }, requesting, { type: 'text', text: '半截' }],
+      play(answered('总结')),
+    );
+    const picked = play([{ type: 'selectPrompt', promptId: 'p2' }], streaming);
+
+    expect(picked.turns).toMatchObject([
+      { question: null, text: '总结', status: 'done' },
+      { question: '问', text: '', status: 'pending', cut: null },
+    ]);
   });
 
   it('stays ready for a prompt picked before the first summary', () => {

@@ -19,7 +19,7 @@ import {
   type RunSetup,
   type StreamRequest,
 } from '@/features/panel/conversation';
-import { INITIAL_PANEL_STATE, reducePanel, type PanelEvent } from '@/features/panel/state';
+import { INITIAL_PANEL_STATE, canAsk, reducePanel, type PanelEvent } from '@/features/panel/state';
 import type { ModelPick } from '@/features/panel/model-switcher';
 import type { ChatOutcome } from '@/platform/llm/client';
 
@@ -858,6 +858,115 @@ describe('conversation: one request at a time', () => {
       turns: [{ text: '总结', status: 'done' }],
     });
   });
+
+  it('keeps no half summary of a run a pick dropped, when stopped before the pick is stored (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [{ texts: ['旧模型的半截'], hang: true }, answer('新模型的总结')],
+      choose: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    store();
+    await settle();
+
+    // Nothing was answered: nothing to follow up on, nothing saved.
+    expect(h.state()).toMatchObject({ phase: 'stopped', turns: [{ text: '', status: 'stopped' }] });
+    expect(canAsk(h.state())).toBe(false);
+    expect(h.conversation.ask('追问')).toBe(false);
+    expect(h.requests).toHaveLength(1);
+    expect(h.saves).toHaveLength(0);
+
+    h.conversation.retry();
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state().turns).toMatchObject([{ text: '新模型的总结', status: 'done' }]);
+  });
+
+  it('keeps the conversation as it was when a follow-up a pick dropped is stopped (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), { texts: ['半截回答'], hang: true }, answer('再问的回答')],
+      choose: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+    h.conversation.ask('问');
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    store();
+    await settle();
+
+    expect(h.state().turns).toMatchObject([
+      { question: null, text: '总结', status: 'done' },
+      { question: '问', text: '', status: 'stopped' },
+    ]);
+    expect(h.saves).toHaveLength(1);
+
+    expect(h.conversation.ask('再问')).toBe(true);
+    await settle();
+
+    expect(h.sent(2).slice(2)).toEqual([
+      { role: 'assistant', content: '总结' },
+      { role: 'user', content: '再问' },
+    ]);
+    expect(h.state().turns.map((turn) => [turn.question, turn.text])).toEqual([
+      [null, '总结'],
+      ['再问', '再问的回答'],
+    ]);
+  });
+
+  it('keeps no half summary of a run a prompt pick dropped, when stopped before the pick is stored (#56)', async () => {
+    let store: () => void = () => {};
+    const h = harness({
+      scripts: [{ texts: ['旧 Prompt 的半截'], hang: true }],
+      choosePrompt: () => new Promise((resolve) => (store = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchPrompt('p2');
+    h.conversation.stop();
+    store();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'stopped', turns: [{ text: '', status: 'stopped' }] });
+    expect(canAsk(h.state())).toBe(false);
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('still stores the newest pick after a stop, even one that waited for an earlier pick (#57)', async () => {
+    const stores: Array<() => void> = [];
+    const h = harness({
+      scripts: [answer('总结'), answer('不该有')],
+      choose: () => new Promise((resolve) => stores.push(() => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    // Sent while the first is still on its way: it waits its turn.
+    h.conversation.switchModel({ id: 'm1' });
+    h.conversation.stop();
+    stores.shift()?.();
+    await settle();
+    stores.shift()?.();
+    await settle();
+
+    // A pick changes the default the user chose in the menu; a stop ends
+    // the conversation's request, not the pick. The newest pick is stored,
+    // as the menu shows, and nothing runs after it.
+    expect(h.choose.mock.calls).toEqual([[{ id: 'm2' }], [{ id: 'm1' }]]);
+    expect(h.requests).toHaveLength(1);
+    expect(h.state()).toMatchObject({ phase: 'stopped', modelId: 'm1' });
+  });
 });
 
 describe('conversation: usage', () => {
@@ -1165,6 +1274,108 @@ describe('conversation: the model menu', () => {
     expect(h.choose).toHaveBeenLastCalledWith({ id: 'm2' });
     expect(h.requests).toHaveLength(2);
     expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+  });
+
+  it('puts the menu back on the stored default when a pick fails after a stop (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    const h = harness({
+      scripts: [answer('总结')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    await settle();
+    expect(h.state().modelId).toBe('m2');
+    refuse(new Error('read-only'));
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'stopped', modelId: 'm1', problem: null });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('does not let a pick that fails after a stop take over the newer prompt pick (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    let storePrompt: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('速读的总结'), answer('再来一次')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    refuse(new Error('read-only'));
+    await settle();
+
+    // The stop gave up on the model pick: its failure is not the prompt pick's.
+    expect(h.state()).toMatchObject({ phase: 'extracting', problem: null });
+
+    storePrompt();
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['速读的总结']);
+
+    // Retry answers the turn again; it does not make the failed model pick again.
+    h.conversation.retry();
+    await settle();
+    expect(h.choose).toHaveBeenCalledTimes(1);
+    expect(h.requests).toHaveLength(3);
+  });
+
+  it('goes on with a prompt pick stored before an older model pick fails (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('速读的总结')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    // The prompt is stored; the new summary waits for the model pick still on its way.
+    expect(h.requests).toHaveLength(1);
+
+    refuse(new Error('read-only'));
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['速读的总结']);
+  });
+
+  it('still reports a model pick that fails along with a prompt pick made just before it', async () => {
+    let storePrompt: () => void = () => {};
+    const h = harness({
+      scripts: [answer('总结'), answer('不该有')],
+      choose: () => Promise.reject(new Error('read-only')),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchPrompt('p2');
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+
+    expect(h.state()).toMatchObject({
+      phase: 'error',
+      problem: { kind: 'switch', detail: 'read-only' },
+    });
+    storePrompt();
+    await settle();
+    expect(h.requests).toHaveLength(1);
   });
 });
 
