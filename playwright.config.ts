@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
-// End-to-end tests run against the production build in .output/chrome-mv3,
-// so `npm run build` must come first (CI does this; see quality.yml).
+// End-to-end tests run against the E2E build in .output/chrome-mv3-e2e
+// (e2e/fixtures.ts), so `npm run build:e2e` must come first (CI does this;
+// see quality.yml).
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,

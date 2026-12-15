@@ -146,6 +146,7 @@ GitHub Release 附件、Chrome 应用商店与 Edge 加载项商店，三处是�
 1. `npm version <版本> --no-git-tag-version`：同时改 `package.json` 与 `package-lock.json` 里的版本，不要手改。
 2. `CHANGELOG.md`：把 `[Unreleased]` 的内容移到新版本条目 `## [<版本>] - <日期>` 下，`[Unreleased]` 留空。
 3. 完整闸门：`npm run gate && npm run build && npm run check:manifest && npm run check:bundle && npm run build:e2e && npm run test:e2e`。
+   - 把 `check:bundle` 打印的各入口体积、单测与 E2E 的条数同步到计划 §9 的「当前」一列（只改数字不必记附录 F）。计划曾因为没人同步而落后了好几个版本（#75）。
 4. 清掉旧包：`rm -f .output/*-chrome.zip`（`verify:release` 发现不止一个包也会失败）。
 5. `npm run zip`。
 6. `npm run verify:release`：zip 与 `.output/chrome-mv3` 的 manifest 版本都等于 `package.json`；权限与 `_locales` 符合附录 C；没有 source map、`.env*`、测试残留与 E2E 钩子；zip 里的文件与构建目录逐个相同。
