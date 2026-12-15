@@ -58,6 +58,26 @@ describe('findQuote', () => {
     expect(findQuote(chunks, '给出总结……一瞥把当前网页')).toEqual([]);
   });
 
+  it('spans each start of the first part to the nearest later part within reach (#52)', () => {
+    expect(covered(['甲一乙。甲二乙。'], '甲……乙')).toEqual(['甲一乙', '甲二乙']);
+    // The first start is too far from the later part; the second is not.
+    const far = `甲${'中'.repeat(500)}甲近乙`;
+    expect(covered([far], '甲……乙')).toEqual(['甲近乙']);
+    expect(covered(['甲乙丙。甲丙。'], '甲……丙……丙')).toEqual(['甲乙丙。甲丙']);
+  });
+
+  it('stays fast on a long page full of the first part (#52)', () => {
+    const page = 'the '.repeat(50_000);
+    const started = performance.now();
+    // A later part the page lacks, and one only at the far end, within
+    // reach of the last few starts alone.
+    expect(findQuote([page], 'the……missing words')).toEqual([]);
+    const ends = findQuote([`${page}end`], 'the……end');
+    expect(ends).toHaveLength(20);
+    expect(ends[0]?.start.offset).toBeGreaterThan(page.length - 1_000);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('maps a match back past empty and whitespace-only chunks', () => {
     const chunks = ['前言', '', '  \n', '它在页面里', '', '打开面板', ' ', '后记'];
     expect(findQuote(chunks, '页面里打开')).toEqual([

@@ -207,25 +207,33 @@ function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMa
   // A passage the model shortened spans at most a few times what it wrote.
   const reach = parts.length > 1 ? Math.max(4 * quote.length, 400) : 0;
 
+  // Where each later part next occurs, from the cursor it was last looked up
+  // with. A later start of the first part only moves every cursor forward, so
+  // an occurrence at or past the new cursor is still the nearest one: each
+  // stretch of text is searched once per part, not once per start (#52).
+  const rest = parts.slice(1);
+  const next = rest.map(() => -1);
+
   const matches: QuoteMatch[] = [];
   let from = 0;
-  while (matches.length < limit) {
+  search: while (matches.length < limit) {
     const start = haystack.text.indexOf(first, from);
     if (start === -1) break;
     from = start + 1;
     let end = start + first.length;
-    if (parts.length > 1) {
+    if (rest.length > 0) {
       let cursor = end;
-      let ok = true;
-      for (const part of parts.slice(1)) {
-        const at = haystack.text.indexOf(part, cursor);
-        if (at === -1 || at + part.length - start > reach) {
-          ok = false;
-          break;
+      for (const [index, part] of rest.entries()) {
+        let at = next[index] ?? -1;
+        if (at < cursor) {
+          at = haystack.text.indexOf(part, cursor);
+          // Absent from here on: no later start can find it either.
+          if (at === -1) break search;
+          next[index] = at;
         }
+        if (at + part.length - start > reach) continue search;
         cursor = at + part.length;
       }
-      if (!ok) continue;
       end = cursor;
     }
     const startPoint = haystack.point(start);
