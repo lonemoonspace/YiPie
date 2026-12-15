@@ -94,13 +94,16 @@ export function createRepo<T>(
       throw new ReadOnlyRecordError(definition.key, storedVersionOf(raw));
     }
 
+    // Compute and validate first: a change that throws or fails the schema
+    // leaves the stored value as it was, so it needs no new backup (#53).
+    const value = definition.schema.parse(change(current.value));
+
     let quarantined = false;
     if (current.status === 'invalid') {
       await quarantine(store, definition.key, raw);
       quarantined = true;
     }
 
-    const value = definition.schema.parse(change(current.value));
     const envelope: StorageEnvelope = { version: definition.version, data: value };
     await store.set(definition.key, envelope);
     return { value, quarantined };
