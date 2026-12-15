@@ -12,7 +12,11 @@ import {
  * A fake menu API whose events the test fires by hand. Like Chrome's, it
  * keeps items until they are removed, and refuses to update a missing one.
  */
-function fakeApi(existing: Record<string, string> = {}) {
+function fakeApi(
+  existing: Record<string, string> = {},
+  // Chrome runs the callback in a later task; most tests need only a later microtask.
+  created: () => Promise<unknown> = () => Promise.resolve(),
+) {
   const menu = new Map(Object.entries(existing));
   let installed: (() => void) | undefined;
   let clicked:
@@ -29,8 +33,11 @@ function fakeApi(existing: Record<string, string> = {}) {
       menu.clear();
       return Promise.resolve();
     },
-    create: (item) => {
+    // Like Chrome's, the item exists only once the callback runs (#55).
+    create: async (item) => {
       calls.push(`create ${item.id} "${item.title}" ${item.contexts.join(',')}`);
+      await created();
+      if (menu.has(item.id)) throw new Error(`Cannot create item with duplicate id ${item.id}`);
       menu.set(item.id, item.title);
     },
     update: (id, { title }) => {
@@ -188,6 +195,22 @@ describe('the context menu', () => {
       [SUMMARIZE_MENU_ITEM]: 'Summarize this page with YiPie',
       [SUMMARIZE_SELECTION_MENU_ITEM]: 'Summarize the selection with YiPie',
     });
+  });
+
+  it('retitles only once the items it is creating exist (#55)', async () => {
+    const menu = fakeApi({}, () => new Promise((resolve) => setTimeout(resolve, 5)));
+    setLocale('en');
+    onContextMenu(vi.fn(), menu.api);
+    menu.install();
+
+    await retitleContextMenu(menu.api);
+
+    // Each item created once, then renamed: no update ran before its item existed.
+    expect(menu.calls.filter((call) => call.startsWith('create'))).toHaveLength(2);
+    expect(menu.calls.slice(-2)).toEqual([
+      `update ${SUMMARIZE_MENU_ITEM} "Summarize this page with YiPie"`,
+      `update ${SUMMARIZE_SELECTION_MENU_ITEM} "Summarize the selection with YiPie"`,
+    ]);
   });
 
   it('ends with each item once, in the saved language, when the install and the start overlap', async () => {

@@ -11,7 +11,12 @@ const logger = createLogger('context-menu');
 export interface ContextMenuApi {
   onInstalled: (listener: () => void) => void;
   removeAll: () => Promise<void>;
-  create: (item: { id: string; title: string; contexts: ['page'] | ['selection'] }) => void;
+  /** Settles once Chrome has added the item (its callback), rejecting on `lastError`. */
+  create: (item: {
+    id: string;
+    title: string;
+    contexts: ['page'] | ['selection'];
+  }) => Promise<void>;
   update: (id: string, change: { title: string }) => Promise<void>;
   onClicked: (
     listener: (
@@ -24,14 +29,16 @@ export interface ContextMenuApi {
 const browserApi: ContextMenuApi = {
   onInstalled: (listener) => browser.runtime.onInstalled.addListener(() => listener()),
   removeAll: () => browser.contextMenus.removeAll(),
-  create: (item) => {
-    browser.contextMenus.create(item, () => {
-      // Reported here, or Chrome logs it as unchecked.
-      if (browser.runtime.lastError) {
-        logger.error('Could not add the menu item:', browser.runtime.lastError.message);
-      }
-    });
-  },
+  // Awaited, so `serially` really waits for the item to exist (#55).
+  create: (item) =>
+    new Promise<void>((resolve, reject) => {
+      browser.contextMenus.create(item, () => {
+        // Read here, or Chrome logs it as unchecked.
+        const error = browser.runtime.lastError;
+        if (error) reject(new Error(`Could not add the menu item ${item.id}: ${error.message}`));
+        else resolve();
+      });
+    }),
   update: async (id, change) => {
     await browser.contextMenus.update(id, change);
   },
@@ -84,7 +91,7 @@ export function onContextMenu(
   api.onInstalled(() => {
     void serially(async () => {
       await Promise.all([api.removeAll(), localeReady()]);
-      for (const item of items()) api.create(item);
+      await Promise.all(items().map((item) => api.create(item)));
     }, 'Could not set up the menu:');
   });
   // The titles kept from before this start may be in another language: the
