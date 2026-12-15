@@ -75,7 +75,9 @@ describe('findQuote', () => {
     const ends = findQuote([`${page}end`], 'the……end');
     expect(ends).toHaveLength(20);
     expect(ends[0]?.start.offset).toBeGreaterThan(page.length - 1_000);
-    expect(performance.now() - started).toBeLessThan(500);
+    // Loose on purpose, for slow CI machines: the scan this replaced took
+    // about 10 s here, the cached one about 0.1 s.
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('maps a match back past empty and whitespace-only chunks', () => {

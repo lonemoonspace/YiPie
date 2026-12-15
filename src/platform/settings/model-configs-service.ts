@@ -16,8 +16,19 @@ import type {
 } from '@/contract/rpc';
 import { originsNoLongerNeeded } from '@/domain/origins';
 import { createLogger } from '@/platform/logger';
-import type { Queue, StorageLike } from '@/platform/storage';
-import { createConfigListService, type ConfigListService } from './config-list-service';
+import {
+  ReadOnlyRecordError,
+  createRepo,
+  storedVersionOf,
+  type Queue,
+  type StorageLike,
+} from '@/platform/storage';
+import { SELECTION_KEY } from '@/contract/selection';
+import {
+  SELECTION_RECORD,
+  createConfigListService,
+  type ConfigListService,
+} from './config-list-service';
 import { NotFoundError } from './errors';
 
 const logger = createLogger('settings');
@@ -38,6 +49,15 @@ export interface ModelConfigsService extends ConfigListService<
   choose(id: string, model?: string): Promise<PanelModelsView>;
   /** `choose` for a task that already runs in the write queue. */
   chooseUnqueued(id: string, model?: string): Promise<PanelModelsView>;
+  /**
+   * The first-run page's save (#54): appends a configuration and makes it the
+   * default in one slot of the write queue. A read-only default is refused
+   * before anything is written; when storing the default fails anyway, the
+   * new row is taken out again so a retry does not add a second copy. Taking
+   * it out is best effort: if that write fails too, it is logged and the row
+   * stays, and the error thrown is still the one from storing the default.
+   */
+  addAsDefault(draft: ParsedModelConfigDraft): Promise<ListView<ModelConfig>>;
   /**
    * The service of `id` refused `stream_options`: stop asking it for usage
    * (docs/development-plan.md §4.5, decision 2), then answer like `current`.
@@ -94,6 +114,31 @@ export function createModelConfigsService(
     },
   });
 
+  const selection = createRepo(store, queue, SELECTION_RECORD);
+  /** Refuses, before anything is written, when a newer version wrote the default. */
+  const assertDefaultWritableUnqueued = async () => {
+    const choice = await selection.read();
+    if (choice.status === 'invalid' && choice.readOnly) {
+      throw new ReadOnlyRecordError(SELECTION_KEY, storedVersionOf(choice.raw));
+    }
+  };
+
+  const addAsDefault = (draft: ParsedModelConfigDraft) =>
+    queue(async () => {
+      await assertDefaultWritableUnqueued();
+      // Appended after every recognized row, so the last item is the new one.
+      const added = (await configs.addAllUnqueued([draft])).items.at(-1);
+      if (added === undefined) throw new NotFoundError('model configuration', 'just added');
+      try {
+        return await configs.setDefaultUnqueued(added.id);
+      } catch (error) {
+        await configs
+          .removeAllUnqueued([added.id])
+          .catch((undo: unknown) => logger.error('Could not undo adding a model:', undo));
+        throw error;
+      }
+    });
+
   const chooseUnqueued = async (id: string, model?: string) => {
     if (model === undefined) return forPanel(await configs.setDefaultUnqueued(id));
 
@@ -106,7 +151,7 @@ export function createModelConfigsService(
     // The model name and the default are two records (#54): refuse before
     // writing either when the default is read-only, and put the name back
     // when storing the default fails anyway.
-    await configs.assertDefaultWritableUnqueued();
+    await assertDefaultWritableUnqueued();
     // The list keeps the name picked away from, unless that would take it
     // past what the settings page can save (#30): then it stays as the user
     // wrote it, which already has the pick.
@@ -151,6 +196,7 @@ export function createModelConfigsService(
     current: async () => forPanel(await configs.list()),
     choose: (id, model) => queue(() => chooseUnqueued(id, model)),
     chooseUnqueued,
+    addAsDefault,
     disableStreamUsage: async (id) => forPanel(await configs.update(id, { streamUsage: false })),
     disableStreamUsageUnqueued: async (id) =>
       forPanel(await configs.updateUnqueued(id, { streamUsage: false })),
