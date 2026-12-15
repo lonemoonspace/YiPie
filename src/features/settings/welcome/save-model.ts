@@ -7,10 +7,8 @@ import { callRpc } from '@/platform/rpc/client';
  * the panel's menu shows.
  */
 export async function saveFirstModel(draft: ModelConfigDraft): Promise<string> {
-  const view = await callRpc('models.add', draft);
-  const added = view.items.at(-1);
-  if (added !== undefined && view.defaultId !== added.id) {
-    await callRpc('models.setDefault', { id: added.id });
-  }
+  // One call: adding and making it the default succeed or fail together, so
+  // a retry after a failure does not add a second copy (#54).
+  await callRpc('models.addAsDefault', draft);
   return draft.name !== undefined && draft.name !== '' ? draft.name : draft.model;
 }

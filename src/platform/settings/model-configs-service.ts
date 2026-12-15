@@ -15,9 +15,12 @@ import type {
   ParsedModelConfigDraft,
 } from '@/contract/rpc';
 import { originsNoLongerNeeded } from '@/domain/origins';
+import { createLogger } from '@/platform/logger';
 import type { Queue, StorageLike } from '@/platform/storage';
 import { createConfigListService, type ConfigListService } from './config-list-service';
 import { NotFoundError } from './errors';
+
+const logger = createLogger('settings');
 
 export interface ModelConfigsService extends ConfigListService<
   ModelConfig,
@@ -92,20 +95,31 @@ export function createModelConfigsService(
   });
 
   const chooseUnqueued = async (id: string, model?: string) => {
-    if (model !== undefined) {
-      const config = (await configs.list()).items.find((item) => item.id === id);
-      if (config === undefined) throw new NotFoundError('model configuration', id);
-      const names = menuModelNames(config);
-      if (!names.includes(model)) throw new NotFoundError(`model of ${id} named`, model);
-      if (model !== config.model) {
-        // The list keeps the name picked away from, unless that would take
-        // it past what the settings page can save (#30): then it stays as
-        // the user wrote it, which already has the pick.
-        const menuModels = names.length <= MAX_MENU_MODELS ? names : config.menuModels;
-        await configs.updateUnqueued(id, { model, menuModels });
-      }
+    if (model === undefined) return forPanel(await configs.setDefaultUnqueued(id));
+
+    const config = (await configs.list()).items.find((item) => item.id === id);
+    if (config === undefined) throw new NotFoundError('model configuration', id);
+    const names = menuModelNames(config);
+    if (!names.includes(model)) throw new NotFoundError(`model of ${id} named`, model);
+    if (model === config.model) return forPanel(await configs.setDefaultUnqueued(id));
+
+    // The model name and the default are two records (#54): refuse before
+    // writing either when the default is read-only, and put the name back
+    // when storing the default fails anyway.
+    await configs.assertDefaultWritableUnqueued();
+    // The list keeps the name picked away from, unless that would take it
+    // past what the settings page can save (#30): then it stays as the user
+    // wrote it, which already has the pick.
+    const menuModels = names.length <= MAX_MENU_MODELS ? names : config.menuModels;
+    await configs.updateUnqueued(id, { model, menuModels });
+    try {
+      return forPanel(await configs.setDefaultUnqueued(id));
+    } catch (error) {
+      await configs
+        .updateUnqueued(id, { model: config.model, menuModels: config.menuModels })
+        .catch((undo: unknown) => logger.error('Could not undo a model pick:', undo));
+      throw error;
     }
-    return forPanel(await configs.setDefaultUnqueued(id));
   };
 
   /**

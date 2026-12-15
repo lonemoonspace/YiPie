@@ -68,6 +68,18 @@ export interface ConfigListService<T, Draft, Patch> {
   /** `setDefault` for a task that already runs in the write queue. */
   setDefaultUnqueued(id: string): Promise<ListView<T>>;
   /**
+   * Appends an item and makes it the default in one slot of the write queue
+   * (#54): when the default cannot be stored, the item is taken out again,
+   * so a retry does not add a second copy.
+   */
+  addAsDefault(draft: Draft): Promise<ListView<T>>;
+  /**
+   * Refuses with `ReadOnlyRecordError` when `setDefaultUnqueued` would refuse
+   * because a newer version wrote the default, for a task in the write queue
+   * to ask before it writes anything else (#54).
+   */
+  assertDefaultWritableUnqueued(): Promise<void>;
+  /**
    * Every stored row, unrecognized ones included, as `afterChange` sees them;
    * null when the list is unreadable as a whole (damaged, or written by a
    * newer version), so nothing can be told from it.
@@ -231,12 +243,34 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
 
     setDefault: (id) => queue(() => setDefaultUnqueued(id)),
     setDefaultUnqueued,
+    addAsDefault: (draft) =>
+      queue(async () => {
+        await assertDefaultWritableUnqueued();
+        const item = options.create(draft, options.newId());
+        await changeUnqueued((items) => [...items, item], null);
+        try {
+          return await setDefaultUnqueued(item.id);
+        } catch (error) {
+          await changeUnqueued((items) => items.filter((row) => row.id !== item.id), null).catch(
+            (undo: unknown) => logger.error(`Could not undo adding a ${options.what}:`, undo),
+          );
+          throw error;
+        }
+      }),
+    assertDefaultWritableUnqueued,
 
     async storedRows() {
       const read = await rows.read();
       return read.status === 'invalid' ? null : [...read.value.items, ...read.value.unrecognized];
     },
   };
+
+  async function assertDefaultWritableUnqueued(): Promise<void> {
+    const choice = await selection.read();
+    if (choice.status === 'invalid' && choice.readOnly) {
+      throw new ReadOnlyRecordError(SELECTION_KEY, storedVersionOf(choice.raw));
+    }
+  }
 
   async function setDefaultUnqueued(id: string): Promise<ListView<T>> {
     const read = await rows.read();
