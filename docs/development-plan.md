@@ -621,7 +621,7 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 
 1. `npm version <version> --no-git-tag-version`：同时改 `package.json` 与 `package-lock.json` 里的所有版本字段，不要手改
 2. `CHANGELOG.md` 增加对应版本条目
-3. 跑完整闸门：`npm run gate` && `npm run build` && `npm run check:manifest` && `npm run check:bundle` && `npm run build:e2e` && `npm run test:e2e`（E2E 跑的是 E2E 构建，先 `build:e2e`）
+3. 跑完整闸门：`npm run gate` && `npm run build` && `npm run check:manifest` && `npm run check:bundle` && `npm run build:e2e` && `npm run test:e2e`（E2E 跑的是 E2E 构建，先 `build:e2e`）。另跑一次 `npm run check:models`，核对新手引导推荐的模型还在服务（§4.8）
 4. 清掉 `.output/*-chrome.zip`，避免旧包被误拷进新版本目录
 5. `npm run zip`
 6. `scripts/verify-release.ts` 校验产物：
@@ -671,8 +671,8 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 
 1. 安装（`runtime.onInstalled` 的 `reason === 'install'`，更新不算）时打开欢迎页。欢迎页是设置页的一个视图：`options.html#welcome`，`#welcome/<key|free|local>` 直接打开其中一条路（`domain/welcome-hash.ts`）。不新增入口页面、不新增 RPC 方法，调用方仍是设置页；打开标签页用的 `tabs.create` 不需要权限。
 2. 三条路（`features/settings/welcome/`）：
-   - **已有 Key**：选服务（`domain/onboarding.ts` 的 `KEY_SERVICES`，或「其他」自填地址）、粘贴 Key、「连接并列出模型」→ `GET /models`，按 `pickModel` 预选（服务的首选模型，否则第一个聊天模型）；没有模型列表时填入首选模型名。「测试并保存」发一次最短的请求（拿到第一个字就停），通过后保存并设为默认模型；失败显示原因，并给「仍然保存」。
-   - **先免费试用**：`FREE_SERVICES`，每个服务一行免费额度说明和申请 Key 的链接，注明整理日期、以服务商页面为准。之后同上。**这份名单只在扩展里，不进商店文案**（商店曾因罗列服务商名被拒，见 §11）。
+   - **已有 Key**：选服务（`domain/onboarding.ts` 的 `KEY_SERVICES`，或「其他」自填地址）、粘贴 Key、「连接并列出模型」→ `GET /models`，按 `pickModel` 预选；没有模型列表时填入 `model` 写着的那个名字。型号几个月就换一代，所以预选按系列名（`families`，`*` 代表版本号，例如 `gpt-*-luna`）取列表里最新的一代，不写死型号。列表里没有认得的系列时：收费的服务不替用户选（别的型号可能贵上百倍），免费的服务和自填地址取第一个通用的聊天模型。「测试并保存」发一次最短的请求（拿到第一个字就停），通过后保存并设为默认模型；失败显示原因，并给「仍然保存」。
+   - **先免费试用**：`FREE_SERVICES`，每个服务一行免费额度说明和申请 Key 的链接，注明整理日期、以服务商页面为准。之后同上；只有部分模型免费的服务（`free: 'some'`）只在免费的里面选，选不出就请用户自己选。**这份名单只在扩展里，不进商店文案**（商店曾因罗列服务商名被拒，见 §11）。
    - **本地模型**：点「检测」才在点击回调里一次申请 `http://localhost:11434/*`、`http://localhost:1234/*` 两个 origin，然后列出 Ollama、LM Studio 已下载的聊天模型；Ollama 拒绝扩展来源（403）时给出 `OLLAMA_ORIGINS` 的提示。保存时同一服务的其他模型放进面板菜单（`menuModels`）。
 3. 面板没有模型（`no-model`）时给出同样三个按钮，打开欢迎页的对应一条路；面板监听模型配置的存储键，设置好后自动重跑（`Conversation.modelsChanged`）。设置页的模型列表为空时显示「打开新手引导」。
 4. 权限：没有新增必需权限，`optional_host_permissions` 照旧按 origin 在用户点击时申请；附录 C 不变。
@@ -1075,7 +1075,7 @@ E2E 构建（`--mode e2e`）额外带 `host_permissions: http://127.0.0.1/*, htt
 | 2026-12-04 | v4.20，出处覆盖（用户要求，阶段 2 之前）：<br>· **§4.9（新增）**：内置 Prompt 的引用由「可以附」改为每条要点必附，格式行写进 `[[原文片段]]`，追问首句也附，结尾加自检；核验与定位对套了引号的引用去掉引号再找<br>· **测量**：`npm run eval:citations`（新 Vitest 配置 `vitest.eval.config.ts`，不进单测与 CI）、`domain/citation.ts` 的 `citationCoverage`、四篇虚构的样例页面、v0.2.1 旧 Prompt 的对照文件 |
 | 2026-12-04 | v4.21，§4.9 作为 v0.2.2 发布（用户要求）：原定 v0.2.2（数据一致性与面板状态机、费用显示）的里程碑改名 v0.2.3，原 v0.2.3（面板外壳、复制、国际化等）改名 v0.2.4，v0.3.0 不变 |
 | 2026-12-15 | v4.22，按 2026-12-15 的独立审阅同步文档（#75），并调整里程碑（用户同意）：<br>· **头部**：版本与状态改为现状（已发布到 v0.2.2，之后按里程碑推进）；§3 阶段 6 一行不再写「Release 待你决定」<br>· **§9**：各入口、单测、E2E 与面板就绪换成 3967d19 的实测；记下 `background.js` 到了预算的 99%、zod 占 91.0 kB，按阶段 0 的约定排 `zod/mini`（#76）<br>· **§4.5 细节 9**：SW 的消息表是 4 条，内置 Prompt 全文在 SW 里<br>· **§4.4 细节 12**：写清挂载期间换页的行为（整页面板跟到当前页，不会绑到旧页；选区面板比对触发页），实现不变<br>· **里程碑**：v0.2.3 面板与设置页状态（#56、#57、#73、#74、#75）；v0.2.4 腾出 SW 体积与费用显示（#76、#66、#77、#61、#78、#79、#80），费用显示从 v0.2.3 挪来、排在 `zod/mini` 之后；新增 v0.2.5 打磨（#58、#59、#60、#62、#81），原 v0.2.4 的这几项挪过去；v0.3.0 不变<br>· **发版**：`AGENTS.md`「发版」第 3 步加一句，把实测数字同步到 §9 |
-| 2026-12-22 | v4.23，v0.2.3 加进 2026-12-21 深度审阅里的五个小修（用户同意）：<br>· **附录 C**：`minimum_chrome_version` 从 110 改为 140。在 Chrome 110、125、131、137、139、140、141 上逐个跑过：139 及更旧的版本没有 `storage.local.setAccessLevel`，凭据隔离的闸门按设计不放行，面板打不开、设置也读不出；140 起正常，E2E 在 140 上全部通过（#84） |
+| 2026-12-22 | v4.23，v0.2.3 加进 2026-12-21 深度审阅里的五个小修（用户同意）：<br>· **附录 C**：`minimum_chrome_version` 从 110 改为 140。在 Chrome 110、125、131、137、139、140、141 上逐个跑过：139 及更旧的版本没有 `storage.local.setAccessLevel`，凭据隔离的闸门按设计不放行，面板打不开、设置也读不出；140 起正常，E2E 在 140 上全部通过（#84）<br>· **§4.8**：新手引导推荐的模型名换成 2026-12-22 核对过的现行型号，并改为按系列名取最新一代（原来写死的型号在九家里有八家已停用、弃用或定了停用日期）；新增 `npm run check:models`，发版前对照公开目录 models.dev 核对一次（§4.7 第 3 步）（#85） |
 
 ## 附录 G —— 开发环境备注（已迁入 `AGENTS.md`）
 

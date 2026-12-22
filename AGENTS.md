@@ -18,6 +18,7 @@
 | `npm run build:e2e`      | E2E 构建到 `.output/chrome-mv3-e2e`：多了对 127.0.0.1 的主机权限与触发入口   |
 | `npm run check:manifest` | 比对构建产物的 manifest 与计划附录 C（先 build）                              |
 | `npm run check:bundle`   | 按入口检查计划 §9 的体积预算，写出 `.output/bundle-report.json`（先 build）   |
+| `npm run check:models`   | 对照公开目录 models.dev，核对新手引导推荐的模型还在服务（要联网，不要 Key；发版前手动跑，不进 CI） |
 | `npm run zip`            | 构建并打包到 `.output/yipie-<版本>-chrome.zip`（发版用）                      |
 | `npm run verify:release` | 按计划 §4.7 第 6 步检查发布包（先 zip）：版本、权限、无 source map / `.env` / 测试残留 / E2E 钩子，且 zip 与构建目录一致 |
 | `npm run test:e2e`       | Playwright 在真实 Chromium 里加载 E2E 构建（先 build:e2e）                   |
@@ -36,7 +37,7 @@ src/features     界面逻辑：React 组件、hooks、Markdown 渲染、主题 
 src/entrypoints  薄壳：background、options、panel、injected（内容脚本）
 tests/           Vitest 单测，路径与被测文件同构
 e2e/             Playwright；fixtures.ts 负责加载扩展
-scripts/         check-manifest.ts、check-bundle-budget.ts；判定逻辑在 scripts/lib，有单测
+scripts/         check-manifest.ts、check-bundle-budget.ts、check-models.ts；判定逻辑在 scripts/lib，有单测
 ```
 
 依赖只能从上往下：contract → domain → platform → features → entrypoints。反向依赖会被 ESLint 拦下。
@@ -81,7 +82,7 @@ scripts/         check-manifest.ts、check-bundle-budget.ts；判定逻辑在 sc
 - 新增方法的顺序：方法表登记 → background 的 handlers 里实现（类型会强制补齐）→ 给 dispatcher 写测试，尤其是应被拒绝的调用方。
 - 列表只暴露变更面（add / update / remove / move / setDefault），没有「把整个数组存回去」。返回的视图（`contract/rpc.ts` 的 `listView`）带着全部判断：默认项、认不出的行数、读取状态、这次是否回退了默认项。界面只渲染，判断放在 domain。
 - 面板只拿它要用的东西：读模型用 `models.current`，只有菜单（名称）和正在用的那个模型的配置；`models.list` 带着全部 Key，只给设置页。给面板新增方法时同样收窄输出：不要直接复用存储 schema（`z.looseObject` 会让未知字段穿透），逐字段映射到专门的 `z.object`（如 `PanelModelConfig`），它会丢掉 handler 多塞的字段。
-- 首次使用引导是设置页的 `#welcome` 视图（`features/settings/welcome/`，计划 §4.8），调用方仍是设置页，没有自己的 RPC 方法。免费服务名单（`domain/onboarding.ts`）只放在扩展里，**不要写进商店文案**（商店曾因罗列服务商名被拒）。SW 只能引用不带消息表的 `domain/welcome-hash.ts`。
+- 首次使用引导是设置页的 `#welcome` 视图（`features/settings/welcome/`，计划 §4.8），调用方仍是设置页，没有自己的 RPC 方法。免费服务名单（`domain/onboarding.ts`）只放在扩展里，**不要写进商店文案**（商店曾因罗列服务商名被拒）。那里的模型按系列名匹配（`families`，`*` 代表版本号），不要写死某一代的型号；`model` 只在服务不列模型时填入，用 `check:models` 核对。SW 只能引用不带消息表的 `domain/welcome-hash.ts`。
 - 面板能调用的配置变更只有三个（计划 §8 的例外）：`models.choose`（换默认模型）、`prompts.choose`（换默认 Prompt）与 `models.disableStreamUsage`（服务拒绝 `stream_options` 后关掉这个模型的用量请求，只能关）。Prompt 的增删改、备份的读取与删除只接受设置页。面板读通用设置用 `settings.current`（`PanelSettings`：裁剪策略、主题、字号、回答语言、自动总结与解析后的 `locale`，逐字段映射），`settings.get` 只给设置页。
 - 面板的对话快照经 `snapshot.get` / `snapshot.save`，参数里没有标签页和页面：后台按发送方的标签页、登记表里挂载时的页面键取（页面键在 `content.hello` 时由浏览器报告的标签页 URL `sender.tab.url` 算出，`domain/page-key.ts`；`sender.url` 是文档载入时的 URL，不随 `pushState` 变化，不能用来认页面）。不要给它们加页面参数。页面没有重新载入就换成了另一页（SPA），内容脚本关闭面板（`panel-host/host.ts`，Navigation API 的 `currententrychange`），挂载时也核对 `content.hello` 返回的页面键。
 - 结果取决于到达顺序的 RPC 在面板里经 `features/panel/latest-only.ts` 发送（目前是换默认模型与默认 Prompt，各一个队列，两边都存好才开始请求）：一次一个，只认最新的。后台先检查发送方再入队，两个同时发出的请求可能以任意顺序进写队列。
@@ -146,6 +147,7 @@ GitHub Release 附件、Chrome 应用商店与 Edge 加载项商店，三处是�
 1. `npm version <版本> --no-git-tag-version`：同时改 `package.json` 与 `package-lock.json` 里的版本，不要手改。
 2. `CHANGELOG.md`：把 `[Unreleased]` 的内容移到新版本条目 `## [<版本>] - <日期>` 下，`[Unreleased]` 留空。
 3. 完整闸门：`npm run gate && npm run build && npm run check:manifest && npm run check:bundle && npm run build:e2e && npm run test:e2e`。
+   - 另跑 `npm run check:models`。它报的问题先到服务的官方页面核对，再改 `domain/onboarding.ts`；改了就把欢迎页的整理月份（`welcome.free.disclaimer`）一起更新。连不上 models.dev 的环境，可以把它的 `api.json` 存成文件传进去。
    - 把 `check:bundle` 打印的各入口体积、单测与 E2E 的条数同步到计划 §9 的「当前」一列（只改数字不必记附录 F）。计划曾因为没人同步而落后了好几个版本（#75）。
 4. 清掉旧包：`rm -f .output/*-chrome.zip`（`verify:release` 发现不止一个包也会失败）。
 5. `npm run zip`。

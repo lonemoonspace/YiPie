@@ -97,7 +97,7 @@ test('the free path lists services with a key link each, and no address field', 
   await page.goto(welcomeUrl(extensionId, 'free'));
   const services = page.getByRole('group', { name: '选择一个有免费额度的服务' });
   await expect(services.getByRole('radio')).toHaveCount(5);
-  await expect(page.getByText(/这份名单整理于 2026 年 11 月/)).toBeVisible();
+  await expect(page.getByText(/这份名单整理于 2026 年 12 月/)).toBeVisible();
   await expect(page.getByRole('link', { name: /去 智谱 申请/ })).toHaveAttribute(
     'href',
     /^https:\/\/bigmodel\.cn\//,

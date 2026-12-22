@@ -25,6 +25,7 @@
     "gate": "npm run compile && npm run test && npm run lint && npm run format:check",
     "check:manifest": "node scripts/check-manifest.ts",
     "check:bundle": "node scripts/check-bundle-budget.ts",
+    "check:models": "node scripts/check-models.ts",
     "verify:release": "node scripts/verify-release.ts",
     "test:e2e": "playwright test",
     "eval:citations": "vitest run --config vitest.eval.config.ts",
