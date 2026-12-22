@@ -1,4 +1,4 @@
-import type { BrowserContext, Frame, Page } from '@playwright/test';
+import type { BrowserContext, Frame, Page, Worker } from '@playwright/test';
 import { SHADOW_TEXT } from './fake-llm/pages';
 import { expect, openPanelOnSelection, session, stored, tabIdOf, test, useModel } from './fixtures';
 
@@ -194,6 +194,42 @@ test('the menu-reported selection stands in when the page reads none', async ({
   expect(lastUserMessage(server.requests.at(-1)?.body)).toContain('菜单报告的选中文字');
 });
 
+/**
+ * The passages highlighted in the page, and whether the reader sees them:
+ * where the page has come to rest, each is drawn inside the window and not
+ * cut off by a box around it. The highlight lives in the content script's
+ * world, where it was made.
+ */
+function highlights(serviceWorker: Worker, tabId: number) {
+  return serviceWorker.evaluate(async (id) => {
+    const { chrome } = globalThis as unknown as {
+      chrome: {
+        scripting: {
+          executeScript(options: object): Promise<{ result?: unknown }[]>;
+        };
+      };
+    };
+    const [frameResult] = await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: async () => {
+        const highlight = CSS.highlights.get('yipie-quote');
+        const ranges = highlight ? ([...highlight] as Range[]) : [];
+        const tops = ranges.map((range) => range.getBoundingClientRect().top);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return ranges.map((range, index) => {
+          const { left, top, height } = range.getBoundingClientRect();
+          const drawn = document.elementFromPoint(left + 4, top + height / 2);
+          return {
+            passage: range.toString(),
+            seen: top === tops[index] && drawn === range.startContainer.parentElement,
+          };
+        });
+      },
+    });
+    return frameResult?.result as { passage: string; seen: boolean }[];
+  }, tabId);
+}
+
 test('a quote in the answer finds its passage in the page, without changing the page', async ({
   context,
   server,
@@ -214,25 +250,8 @@ test('a quote in the answer finds its passage in the page, without changing the 
   await frame.getByRole('button', { name: '在网页中定位引用 1' }).click();
 
   const tabId = await tabIdOf(serviceWorker, page);
-  // The highlight lives in the content script's world, where it was made.
-  const highlighted = () =>
-    serviceWorker.evaluate(async (id) => {
-      const { chrome } = globalThis as unknown as {
-        chrome: {
-          scripting: {
-            executeScript(options: object): Promise<{ result?: unknown }[]>;
-          };
-        };
-      };
-      const [frameResult] = await chrome.scripting.executeScript({
-        target: { tabId: id },
-        func: () => {
-          const highlight = CSS.highlights.get('yipie-quote');
-          return highlight ? [...highlight].map((range) => (range as Range).toString()) : [];
-        },
-      });
-      return frameResult?.result;
-    }, tabId);
+  const highlighted = async () =>
+    (await highlights(serviceWorker, tabId)).map(({ passage }) => passage);
   await expect.poll(highlighted).toEqual(['它在页面里打开一个浮动面板']);
   expect(await page.evaluate(() => document.body.innerHTML)).toBe(before);
 
@@ -242,6 +261,30 @@ test('a quote in the answer finds its passage in the page, without changing the 
   );
   await expect.poll(highlighted).toEqual([]);
 });
+
+for (const [path, layout] of [
+  ['/lines.html', 'one element taller than the window'],
+  ['/log.html', 'a box with a scrollbar of its own'],
+] as const) {
+  test(`a quote in ${layout} is scrolled into view (#88)`, async ({
+    context,
+    server,
+    serviceWorker,
+    openPanel,
+    panelFrame,
+  }) => {
+    await useModel(serviceWorker, server, 'scenario:cite');
+    const { page, frame } = await open(context, server.origin + path, openPanel, panelFrame);
+    await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+
+    await frame.getByRole('button', { name: '在网页中定位引用 1' }).click();
+
+    const tabId = await tabIdOf(serviceWorker, page);
+    await expect
+      .poll(() => highlights(serviceWorker, tabId))
+      .toEqual([{ passage: '它在页面里打开一个浮动面板', seen: true }]);
+  });
+}
 
 test('quotes are checked against the page text, and checked again after a restore', async ({
   context,

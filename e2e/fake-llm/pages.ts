@@ -34,6 +34,28 @@ ${Array.from({ length: 300 }, (_, i) => `<p>第${i + 1}段：一瞥会把正文�
 </body>
 </html>`;
 
+/**
+ * 120 lines in one element, far taller than the window: the sentence that
+ * `scenario:cite` quotes is the 100th, a long way from its middle.
+ */
+const oneBlock = (title: string, separator: string, [open, close]: [string, string]) => {
+  const lines = Array.from({ length: 120 }, (_, i) =>
+    i === 99
+      ? '它在页面里打开一个浮动面板，把正文交给模型。'
+      : `第 ${i + 1} 行：这一行只把正文撑长。`,
+  );
+  return `<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>${title}</title></head>
+<body>
+<article>
+<h1>${title}</h1>
+${open}${lines.join(separator)}${close}
+</article>
+</body>
+</html>`;
+};
+
 /** The text of `/shadow.html`, which only an open shadow root holds. */
 export const SHADOW_TEXT = '这段正文只在组件的 open shadow root 里，页面的 DOM 树上看不到它。';
 
@@ -63,6 +85,13 @@ export const PAGES: Record<string, FixturePage> = {
   '/shadow.html': { body: shadowArticle },
   '/article.html': { body: article('一篇普通的文章') },
   '/long.html': { body: longArticle },
+  '/lines.html': { body: oneBlock('用换行分段的文章', '<br><br>', ['<div>', '</div>']) },
+  '/log.html': {
+    body: oneBlock('自带滚动条的长文', '\n', [
+      '<pre style="height: 200px; overflow: auto">',
+      '</pre>',
+    ]),
+  },
   '/strict-csp.html': {
     headers: {
       'Content-Security-Policy':
