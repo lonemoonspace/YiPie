@@ -7,11 +7,19 @@ import type { Locale } from '@/contract/rpc-wire';
  * finds the passage in the page.
  */
 
-/** Longest passage taken as a quote; anything longer stays plain text. */
+/**
+ * Longest passage taken as a quote; anything longer stays plain text. A part
+ * in brackets counts as one character.
+ */
 export const MAX_QUOTE_LENGTH = 500;
 
-/** `[[passage]]` on one line, without brackets inside. */
-export const CITATION = new RegExp(`\\[\\[([^\\[\\]\\n]{1,${MAX_QUOTE_LENGTH}})\\]\\]`);
+/**
+ * `[[passage]]` on one line. The passage may have short parts in brackets of
+ * its own, one level deep: footnote marks such as `[1]`, an editor's note (#87).
+ */
+export const CITATION = new RegExp(
+  String.raw`\[\[((?:[^\[\]\n]|\[[^\[\]\n]{0,40}\]){1,${MAX_QUOTE_LENGTH}})\]\]`,
+);
 
 const CITATIONS = new RegExp(CITATION.source, 'g');
 
@@ -46,10 +54,11 @@ const ELLIPSIS = /…+|\.{3,}|。{3,}/;
  * case, full-width forms (NFKC), and which quotation mark, dash or middle dot
  * is written (`LOOKALIKES`). A quote whose middle the model left out with an
  * ellipsis matches from its first part to its last, in order and close
- * together.
+ * together. Quotation marks around the whole quote and footnote marks count
+ * only where both sides have them.
  */
 export function findQuote(chunks: readonly string[], quote: string, limit = 20): QuoteMatch[] {
-  return matchQuote(normalizeChunks(chunks), quote, limit);
+  return searchIn(chunks)(quote, limit);
 }
 
 /** Every quote of the page in `answer`, trimmed, in order, each once. */
@@ -87,9 +96,9 @@ export interface CitationCheck {
 export function checkCitations(answer: string, text: string): CitationCheck | null {
   const quotes = quotesOf(answer);
   if (quotes.length === 0) return null;
-  const haystack = normalizeChunks([text]);
+  const search = searchIn([text]);
   const found = Object.create(null) as Record<string, boolean>;
-  for (const quote of quotes) found[quote] = matchQuote(haystack, quote, 1).length > 0;
+  for (const quote of quotes) found[quote] = search(quote, 1).length > 0;
   let total = 0;
   let matched = 0;
   for (const [, passage = ''] of answer.matchAll(CITATIONS)) {
@@ -170,10 +179,10 @@ const WRAPPED = /^(?:「([^]*)」|『([^]*)』|“([^]*)”|‘([^]*)’|"([^]*)
 
 /**
  * Shortest passage, in characters other than whitespace, worth matching
- * without its marks: a word or two would be found almost anywhere, and
- * marked as found or shown in the wrong place.
+ * without its quotation or footnote marks: a word or two would be found
+ * almost anywhere, and marked as found or shown in the wrong place.
  */
-const MIN_UNWRAPPED = 4;
+const MIN_BARE = 4;
 
 /** The passage inside the quotation marks a model wrapped it in, or null when it is not wrapped. */
 export function unwrapQuote(quote: string): string | null {
@@ -184,18 +193,41 @@ export function unwrapQuote(quote: string): string | null {
       .slice(1)
       .find((part) => part !== undefined)
       ?.trim() ?? '';
-  return [...inner.replace(/\s+/gu, '')].length < MIN_UNWRAPPED ? null : inner;
+  return [...inner.replace(/\s+/gu, '')].length < MIN_BARE ? null : inner;
 }
 
 /**
- * Where `quote` occurs. A passage the model wrapped in quotation marks
- * matches without them when the page does not have the marks itself.
+ * Footnote marks in normalized text: `[1]`, `[2-4]`, `[a]`, `[note1]`, `[注1]`.
+ * Four digits are a year or a document number, which belongs to the text.
  */
-function matchQuote(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
-  const matches = matchPassage(haystack, quote, limit);
-  if (matches.length > 0) return matches;
-  const inner = unwrapQuote(quote);
-  return inner === null ? matches : matchPassage(haystack, inner, limit);
+const FOOTNOTE_MARKS = /\[(?:\p{L}{0,4}\.?\d{1,3}(?:[-,、]\d{1,3})*|\p{L})\]/gu;
+
+/**
+ * Looks quotes up in the text made of `chunks`, normalized once for all of
+ * them. A quote the text does not have as it is written is looked up without
+ * the quotation marks around it, then without footnote marks on either side:
+ * a model that copies a sentence of an encyclopedia often leaves them out (#87).
+ */
+function searchIn(chunks: readonly string[]): (quote: string, limit: number) => QuoteMatch[] {
+  const whole = normalizeChunks(chunks);
+  /** Made for the first quote that needs it. */
+  let bare: Haystack | null = null;
+  return (quote, limit) => {
+    const inner = unwrapQuote(quote);
+    const passages = inner === null ? [quote] : [quote, inner];
+    for (const passage of passages) {
+      const matches = matchPassage(whole, passage, limit);
+      if (matches.length > 0) return matches;
+    }
+    bare ??= withoutFootnotes(whole);
+    for (const passage of passages) {
+      const words = normalize(passage).replace(FOOTNOTE_MARKS, '');
+      if ([...words].length < MIN_BARE) continue;
+      const matches = matchPassage(bare, words, limit);
+      if (matches.length > 0) return matches;
+    }
+    return [];
+  };
 }
 
 function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
@@ -307,24 +339,18 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
     text,
     point(index) {
       if (index < 0 || index >= length) return null;
-      // The last chunk that starts at or before `index`: empty chunks start
-      // where the next one does, and are passed over.
-      let low = 0;
-      let high = starts.length - 1;
-      while (low < high) {
-        const middle = Math.ceil((low + high) / 2);
-        if ((starts[middle] ?? 0) <= index) low = middle;
-        else high = middle - 1;
-      }
-      const chunk = chunks[low] ?? '';
+      const holder = lastStart(starts, index);
+      const chunk = chunks[holder] ?? '';
       let { offset, at } =
-        cursor.chunk === low && cursor.at <= index ? cursor : { offset: 0, at: starts[low] ?? 0 };
+        cursor.chunk === holder && cursor.at <= index
+          ? cursor
+          : { offset: 0, at: starts[holder] ?? 0 };
       while (offset < chunk.length) {
         const char = charAt(chunk, offset);
         const next = at + fold(char).length;
         if (next > index) {
-          cursor = { chunk: low, offset, at };
-          return { chunk: low, offset, length: char.length };
+          cursor = { chunk: holder, offset, at };
+          return { chunk: holder, offset, length: char.length };
         }
         at = next;
         offset += char.length;
@@ -332,6 +358,47 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
       return null;
     },
   };
+}
+
+/** `whole` without its footnote marks, each character still mapped back to its source. */
+function withoutFootnotes(whole: Haystack): Haystack {
+  let text = '';
+  /** Where each stretch between two marks starts: in this text, and in the whole one. */
+  const starts: number[] = [];
+  const origins: number[] = [];
+  let from = 0;
+  const keepUpTo = (end: number) => {
+    starts.push(text.length);
+    origins.push(from);
+    text += whole.text.slice(from, end);
+  };
+  for (const mark of whole.text.matchAll(FOOTNOTE_MARKS)) {
+    keepUpTo(mark.index);
+    from = mark.index + mark[0].length;
+  }
+  keepUpTo(whole.text.length);
+  return {
+    text,
+    point(index) {
+      const stretch = lastStart(starts, index);
+      return whole.point(index - (starts[stretch] ?? 0) + (origins[stretch] ?? 0));
+    },
+  };
+}
+
+/**
+ * The last of `starts`, which only grow, at or before `index`: an empty piece
+ * starts where the next one does, and is passed over.
+ */
+function lastStart(starts: readonly number[], index: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if ((starts[middle] ?? 0) <= index) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 /** Text as matching sees it, character by character (`createFolder`). */

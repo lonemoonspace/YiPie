@@ -162,6 +162,20 @@ describe('renderMarkdown', () => {
     expect(render('[[再一次]]').container.querySelector('button')?.textContent).toBe('1');
   });
 
+  it('takes a footnote mark or a note in brackets as part of the quote (#87)', () => {
+    const { container } = render(
+      '- **铁塔**：说明 [[建于 1889 年[1]，高 330 米[注 2]]]\n- 另见 [[[图] "铁塔" & 夜景]]\n\n[1]: https://example.com/',
+    );
+    const buttons = [...container.querySelectorAll('button')];
+    expect(buttons.map((button) => button.dataset.quote)).toEqual([
+      '建于 1889 年[1]，高 330 米[注 2]',
+      '[图] "铁塔" & 夜景',
+    ]);
+    // Neither brackets nor a link are left around the markers.
+    expect(container.textContent).not.toMatch(/[[\]]/);
+    expect(container.querySelector('a')).toBeNull();
+  });
+
   it('marks each checked quote as found in the page text or not, in its label too', () => {
     const { container } = render('甲 [[ 有的 ]] 乙 [[没有的]] 丙 [[没查过的]]', {
       有的: true,

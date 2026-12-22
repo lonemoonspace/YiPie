@@ -143,9 +143,22 @@ describe('citations in model output', () => {
     expect(CITATION.exec('[[]]')).toBeNull();
   });
 
+  it('takes short parts in brackets as part of the passage (#87)', () => {
+    expect(CITATION.exec('见 [[铁塔建于 1889 年[1]，高 330 米]]。')?.[1]).toBe(
+      '铁塔建于 1889 年[1]，高 330 米',
+    );
+    // A passage that starts or ends with one.
+    expect(CITATION.exec('[[[图] 铁塔]]')?.[1]).toBe('[图] 铁塔');
+    expect(CITATION.exec('[[铁塔建于 1889 年[1][2]]]。')?.[1]).toBe('铁塔建于 1889 年[1][2]');
+    // One that never closes does not swallow the next one.
+    expect(quotesOf('要点 [[没写完 [1] 另见 [[第二处]]')).toEqual(['第二处']);
+    expect(CITATION.exec('矩阵 [[1, 2], [3, 4]]')).toBeNull();
+    expect(CITATION.exec(`[[甲[${'长'.repeat(41)}]乙]]`)).toBeNull();
+  });
+
   it('writes quotes as plain text for copying', () => {
-    expect(plainCitations('要点 [[ 原文 ]]，另见 [[第二处]]')).toBe(
-      '要点 「原文」，另见 「第二处」',
+    expect(plainCitations('要点 [[ 原文 ]]，另见 [[第二处[1]]]')).toBe(
+      '要点 「原文」，另见 「第二处[1]」',
     );
     expect(plainCitations('Point [[ a quote ]].', 'en')).toBe('Point “a quote”.');
   });
@@ -208,6 +221,61 @@ describe('checkCitations', () => {
       total: 1,
       matched: 0,
     });
+  });
+});
+
+describe('footnote marks in the page or the quote (#87)', () => {
+  // As an encyclopedia lays them out: the brackets and the number apart.
+  const chunks = ['铁塔建于 1889 年', '[', '1', ']', '[', '注 2', ']', '，高 330 米', '[a]', '。'];
+
+  it('match when both sides have them', () => {
+    expect(covered(chunks, '建于1889年[1][注 2]，高330米')).toEqual([
+      '建于 1889 年[1][注 2]，高 330 米',
+    ]);
+  });
+
+  it('are passed over when the model left them out, and marked with the passage', () => {
+    expect(covered(chunks, '建于1889年，高330米。')).toEqual([
+      '建于 1889 年[1][注 2]，高 330 米[a]。',
+    ]);
+    // The match ends before a mark that follows it.
+    expect(covered(chunks, '1889年，高330米')).toEqual(['1889 年[1][注 2]，高 330 米']);
+    expect(covered(chunks, '「铁塔建于1889年，高330米」')).toEqual([
+      '铁塔建于 1889 年[1][注 2]，高 330 米',
+    ]);
+    expect(covered(['One [note 1] two [2–4] three [5, 6] four.'], 'one two three four')).toEqual([
+      'One [note 1] two [2–4] three [5, 6] four',
+    ]);
+  });
+
+  it('are passed over when only the quote has them', () => {
+    expect(covered(['铁塔建于 1889 年，高 330 米。'], '铁塔建于1889年[1]，高330米')).toEqual([
+      '铁塔建于 1889 年，高 330 米',
+    ]);
+  });
+
+  it('are found at every place, each mapped back to its own text', () => {
+    const twice = ['甲[1]乙丙丁。', '又说甲乙[2]丙丁。'];
+    expect(covered(twice, '甲乙丙丁')).toEqual(['甲[1]乙丙丁', '甲乙[2]丙丁']);
+  });
+
+  it('are not years, document numbers or words', () => {
+    expect(findQuote(['国发[2023]15号文件'], '国发15号文件')).toEqual([]);
+    expect(findQuote(['He [Trump] said so.'], 'He said so.')).toEqual([]);
+  });
+
+  it('leave too little to tell a short quote by', () => {
+    expect(findQuote(['x 是未知数'], 'x[1]')).toEqual([]);
+  });
+
+  it('count as found when an answer is checked', () => {
+    const page = '铁塔建于 1889 年[1]，高 330 米[2]。';
+    expect(
+      checkCitations(
+        '高 [[1889年，高330米]]，早 [[铁塔建于 1889 年[1]]]，编 [[高 300 米[2]]]',
+        page,
+      ),
+    ).toMatchObject({ total: 3, matched: 2 });
   });
 });
 
