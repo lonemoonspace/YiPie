@@ -30,10 +30,12 @@ export function useGeneralSettings(): GeneralSettingsState {
   // otherwise spring back until the background answers.
   const [pending, setPending] = useState<GeneralSettingsPatch | null>(null);
   // Changes made in quick succession are all shown until the newest is
-  // answered: an earlier answer must not take away a later change's value.
+  // answered, and only its answer counts: an earlier one that arrives late
+  // must not take away a later change's value, or what came of it (#74).
   const newest = useRef(0);
 
-  // Read again when another tab changes them (#30); only the newest read shows.
+  // Read again when another tab changes them (#30); only the newest read
+  // shows, and one that succeeds takes back an earlier failure (#74).
   useEffect(() => {
     let active = true;
     let reads = 0;
@@ -41,7 +43,11 @@ export function useGeneralSettings(): GeneralSettingsState {
       const current = ++reads;
       const latest = () => active && current === reads;
       callRpc('settings.get', {}).then(
-        (loaded) => latest() && setView(loaded),
+        (loaded) => {
+          if (!latest()) return;
+          setView(loaded);
+          setLoadError(null);
+        },
         (error: unknown) => latest() && setLoadError(messageOf(error)),
       );
     };
@@ -55,16 +61,19 @@ export function useGeneralSettings(): GeneralSettingsState {
 
   const update = useCallback(async (patch: GeneralSettingsPatch) => {
     const ticket = ++newest.current;
+    const isNewest = () => ticket === newest.current;
     setSave({ kind: 'saving' });
     setPending((shown) => ({ ...shown, ...patch }));
     try {
       const saved = await callRpc('settings.patch', patch);
+      if (!isNewest()) return;
       setView(saved);
+      setLoadError(null);
       setSave({ kind: 'saved', quarantined: saved.quarantined });
     } catch (error) {
-      setSave({ kind: 'failed', message: messageOf(error) });
+      if (isNewest()) setSave({ kind: 'failed', message: messageOf(error) });
     } finally {
-      if (ticket === newest.current) setPending(null);
+      if (isNewest()) setPending(null);
     }
   }, []);
 

@@ -72,6 +72,7 @@ export function useConfigList<T>(load: () => Promise<ListView<T>>, key: StorageK
       try {
         const next = await send();
         setView(next);
+        setLoadError(null);
         const backedUp = next.quarantined ? t('list.quarantinedNote') : '';
         setStatus({ kind: 'done', message: `${describe(next)}${backedUp}` });
         return next;
