@@ -50,6 +50,34 @@ describe('findQuote', () => {
     expect(covered(['A B'], 'a b')).toEqual(['A B']);
   });
 
+  it('forgives quotation marks, dashes and dots written another way (#86)', () => {
+    const news = '“It’s the ‘biggest’ deal of 2019–2024,” she said — twice.';
+    expect(covered([news], `"It's the 'biggest' deal of 2019-2024," she said - twice.`)).toEqual([
+      news,
+    ]);
+    // Single for double, as when a passage is nested in marks of its own.
+    expect(covered(['He said "no" twice.'], "said 'no' twice")).toEqual(['said "no" twice']);
+    expect(covered(['他说：“先看『总结』再说。”'], '他说：「先看“总结”再说。」')).toHaveLength(1);
+    expect(covered(['列奥纳多·达·芬奇的手稿'], '列奥纳多・达•芬奇')).toEqual(['列奥纳多·达·芬奇']);
+    expect(covered(['身高 5′6″，营业 9〜18 時'], `5'6"，营业 9～18 時`)).toHaveLength(1);
+  });
+
+  it('passes over characters nobody sees, and marks them with the passage (#86)', () => {
+    const page = '前文\u200b inter\u00adnational\ufeff trade\u200b 后文';
+    expect(covered([page], 'international trade')).toEqual(['inter\u00adnational\ufeff trade']);
+    expect(covered(['international trade'], 'inter\u00adnational\u200b trade')).toHaveLength(1);
+    // As text or as a colourful sign, the heart is the same one.
+    expect(covered(['我❤️网页'], '我❤网页')).toEqual(['我❤️网页']);
+    expect(findQuote(['\u200b\u200b'], '\u200b')).toEqual([]);
+  });
+
+  it('still tells a minus sign or a range from its absence (#86)', () => {
+    expect(covered(['气温 −5 度'], '气温 -5 度')).toEqual(['气温 −5 度']);
+    expect(findQuote(['气温 5 度'], '气温 −5 度')).toEqual([]);
+    expect(findQuote(['第 10–20 页'], '第 1020 页')).toEqual([]);
+    expect(findQuote(['约 〜5 度'], '约 -5 度')).toEqual([]);
+  });
+
   it('spans a passage whose middle the model left out, from the first part to the last', () => {
     const chunks = ['一瞥把当前网页交给模型服务，在浮动面板里给出总结。下一段。'];
     expect(covered(chunks, '一瞥把当前网页……给出总结')).toEqual([

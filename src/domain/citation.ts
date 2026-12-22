@@ -42,10 +42,11 @@ const ELLIPSIS = /…+|\.{3,}|。{3,}/;
 /**
  * Where `quote` occurs in the text made of `chunks` (the text nodes of a
  * page, in order), at most `limit` places. Matching forgives what copying
- * changes: whitespace (including where an element boundary falls),
- * letter case, and full-width forms (NFKC). A quote whose middle the model
- * left out with an ellipsis matches from its first part to its last, in
- * order and close together.
+ * changes: whitespace (including where an element boundary falls), letter
+ * case, full-width forms (NFKC), and which quotation mark, dash or middle dot
+ * is written (`LOOKALIKES`). A quote whose middle the model left out with an
+ * ellipsis matches from its first part to its last, in order and close
+ * together.
  */
 export function findQuote(chunks: readonly string[], quote: string, limit = 20): QuoteMatch[] {
   return matchQuote(normalizeChunks(chunks), quote, limit);
@@ -333,7 +334,7 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
   };
 }
 
-/** Text as matching sees it: whitespace dropped, NFKC, lower case. */
+/** Text as matching sees it, character by character (`createFolder`). */
 function normalize(source: string): string {
   const fold = createFolder();
   let text = '';
@@ -345,17 +346,18 @@ function normalize(source: string): string {
   return text;
 }
 
-/** The code point of `text` at `offset`: one UTF-16 unit, or a surrogate pair. */
-/** An ASCII character the folding leaves as it is: not a space, not upper case. */
+/** An ASCII character the folding leaves as it is: not a space, not `"`, not upper case. */
 function keepsAscii(code: number): boolean {
   return (
     code < 0x80 &&
     code !== 0x20 &&
+    code !== 0x22 &&
     !(code >= 0x09 && code <= 0x0d) &&
     !(code >= 0x41 && code <= 0x5a)
   );
 }
 
+/** The code point of `text` at `offset`: one UTF-16 unit, or a surrogate pair. */
 function charAt(text: string, offset: number): string {
   const code = text.charCodeAt(offset);
   if (code >= 0xd800 && code <= 0xdbff && offset + 1 < text.length) {
@@ -366,8 +368,27 @@ function charAt(text: string, offset: number): string {
 }
 
 /**
- * One character as matching sees it. ASCII, most of any page, is folded by
- * hand (NFKC leaves it as it is); anything else once per distinct character.
+ * Characters a model often writes another way than the page does, though the
+ * words are the same: each kind counts as one character (#86). None but the
+ * invisible ones is dropped, since a minus sign or a range changes a number.
+ */
+const LOOKALIKES: readonly (readonly [RegExp, string])[] = [
+  // Quotation marks of any script, single or double, and what stands in for
+  // them: an accent, the modifier apostrophe, primes for feet and inches.
+  [/[\p{Quotation_Mark}\u00b4\u02bc\u2032\u2033]/u, "'"],
+  // The Japanese 〜 looks like ～; to Unicode it is a dash, which a reader would not take it for.
+  [/\u301c/u, '~'],
+  [/\p{Dash}/u, '-'],
+  // Bullets and the middle dots of East Asian text: • ‧ ∙ ⋅ ・ ･
+  [/[\u2022\u2027\u2219\u22c5\u30fb\uff65]/u, '·'],
+  // Never seen: soft hyphens, zero-width characters, variation selectors.
+  [/\p{Default_Ignorable_Code_Point}/u, ''],
+];
+
+/**
+ * One character as matching sees it: whitespace dropped, `LOOKALIKES`, NFKC,
+ * lower case. ASCII, most of any page, is folded by hand; anything else once
+ * per distinct character.
  */
 function createFolder(): (char: string) => string {
   const seen = new Map<string, string>();
@@ -375,11 +396,13 @@ function createFolder(): (char: string) => string {
     const code = char.charCodeAt(0);
     if (code < 0x80) {
       if (code === 0x20 || (code >= 0x09 && code <= 0x0d)) return '';
+      if (code === 0x22) return "'";
       return code >= 0x41 && code <= 0x5a ? String.fromCharCode(code + 0x20) : char;
     }
     let mapped = seen.get(char);
     if (mapped === undefined) {
-      mapped = char.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+      const alike = LOOKALIKES.find(([kind]) => kind.test(char));
+      mapped = alike?.[1] ?? char.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
       seen.set(char, mapped);
     }
     return mapped;
