@@ -34,7 +34,7 @@ export const MANIFEST_POLICY: ManifestPolicy = {
     // table for: a German or Japanese browser gets English, not Chinese.
     default_locale: 'en',
     // Older browsers refuse to install rather than fail silently (appendix C).
-    minimum_chrome_version: '110',
+    minimum_chrome_version: '140',
     web_accessible_resources: [
       { resources: ['panel.html'], matches: ['http://*/*', 'https://*/*'], use_dynamic_url: true },
     ],

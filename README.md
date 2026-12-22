@@ -92,7 +92,7 @@ Three built-in presets (page summary, quick read, reading notes), plus your own 
 
 ### 🌗 Made to fit in
 
-English and Chinese interface, light and dark themes, full keyboard operation, and settings import and export. Chrome and Edge 110 or later.
+English and Chinese interface, light and dark themes, full keyboard operation, and settings import and export. Chrome and Edge 140 or later.
 
 </td>
 </tr>
