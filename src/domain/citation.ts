@@ -54,8 +54,9 @@ const ELLIPSIS = /…+|\.{3,}|。{3,}/;
  * case, full-width forms (NFKC), and which quotation mark, dash or middle dot
  * is written (`LOOKALIKES`). A quote whose middle the model left out with an
  * ellipsis matches from its first part to its last, in order and close
- * together. Quotation marks around the whole quote and footnote marks count
- * only where both sides have them.
+ * together. Quotation marks around the whole quote and footnote marks may be
+ * on one side only: such places come after those that have the quote as it is
+ * written.
  */
 export function findQuote(chunks: readonly string[], quote: string, limit = 20): QuoteMatch[] {
   return searchIn(chunks)(quote, limit);
@@ -204,33 +205,51 @@ const FOOTNOTE_MARKS = /\[(?:\p{L}{0,4}\.?\d{1,3}(?:[-,、]\d{1,3})*|\p{L})\]/gu
 
 /**
  * Looks quotes up in the text made of `chunks`, normalized once for all of
- * them. A quote the text does not have as it is written is looked up without
- * the quotation marks around it, then without footnote marks on either side:
- * a model that copies a sentence of an encyclopedia often leaves them out (#87).
+ * them. A quote is looked up as it is written, then without the quotation
+ * marks around it, then without footnote marks on either side: a model that
+ * copies a sentence of an encyclopedia often leaves them out (#87). Each step
+ * adds the places the ones before it lack, because the closest match may be in
+ * a part of the page that is not shown.
  */
 function searchIn(chunks: readonly string[]): (quote: string, limit: number) => QuoteMatch[] {
-  const whole = normalizeChunks(chunks);
+  const { text, point } = normalizeChunks(chunks);
+  const whole: Haystack = { text, origin: (index) => index };
   /** Made for the first quote that needs it. */
   let bare: Haystack | null = null;
   return (quote, limit) => {
     const inner = unwrapQuote(quote);
     const passages = inner === null ? [quote] : [quote, inner];
-    for (const passage of passages) {
-      const matches = matchPassage(whole, passage, limit);
-      if (matches.length > 0) return matches;
+    const found: Span[] = [];
+    const look = (haystack: Haystack, passage: string) => {
+      found.push(...matchPassage(haystack, passage, limit - found.length, found));
+    };
+    for (const passage of passages) look(whole, passage);
+    if (found.length < limit) {
+      bare ??= withoutFootnotes(text);
+      for (const passage of passages) {
+        const words = normalize(passage).replace(FOOTNOTE_MARKS, '');
+        if ([...words].length >= MIN_BARE) look(bare, words);
+      }
     }
-    bare ??= withoutFootnotes(whole);
-    for (const passage of passages) {
-      const words = normalize(passage).replace(FOOTNOTE_MARKS, '');
-      if ([...words].length < MIN_BARE) continue;
-      const matches = matchPassage(bare, words, limit);
-      if (matches.length > 0) return matches;
-    }
-    return [];
+    return found.flatMap(({ start, end }) => {
+      const first = point(start);
+      const last = point(end - 1);
+      if (first === null || last === null) return [];
+      return {
+        start: { chunk: first.chunk, offset: first.offset },
+        end: { chunk: last.chunk, offset: last.offset + last.length },
+      };
+    });
   };
 }
 
-function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
+/** At most `limit` places of `quote` that share no text with a `known` one. */
+function matchPassage(
+  haystack: Haystack,
+  quote: string,
+  limit: number,
+  known: readonly Span[],
+): Span[] {
   const parts = quote
     .split(ELLIPSIS)
     .map((part) => normalize(part))
@@ -247,7 +266,7 @@ function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMa
   const rest = parts.slice(1);
   const next = rest.map(() => -1);
 
-  const matches: QuoteMatch[] = [];
+  const matches: Span[] = [];
   let from = 0;
   search: while (matches.length < limit) {
     const start = haystack.text.indexOf(first, from);
@@ -269,26 +288,29 @@ function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMa
       }
       end = cursor;
     }
-    const startPoint = haystack.point(start);
-    const endPoint = haystack.point(end - 1);
-    if (startPoint === null || endPoint === null) continue;
-    matches.push({
-      start: { chunk: startPoint.chunk, offset: startPoint.offset },
-      end: { chunk: endPoint.chunk, offset: endPoint.offset + endPoint.length },
-    });
+    const span = { start: haystack.origin(start), end: haystack.origin(end - 1) + 1 };
+    if (known.some((other) => other.start < span.end && span.start < other.end)) continue;
+    matches.push(span);
   }
   return matches;
+}
+
+/** A stretch of the page's normalized text, up to just before `end`. */
+interface Span {
+  start: number;
+  end: number;
+}
+
+/** The normalized text a quote is looked up in: the page's, or part of it. */
+interface Haystack {
+  text: string;
+  /** Where the character at `index` is in the page's normalized text. */
+  origin(index: number): number;
 }
 
 interface MappedPoint extends TextPoint {
   /** Length of the source character this normalized one came from. */
   length: number;
-}
-
-interface Haystack {
-  text: string;
-  /** Where the normalized character at `index` came from. */
-  point(index: number): MappedPoint | null;
 }
 
 /**
@@ -297,7 +319,11 @@ interface Haystack {
  * every click of a quote, so only where each chunk starts is kept; a
  * character is traced back to its source only for the few places that match.
  */
-function normalizeChunks(chunks: readonly string[]): Haystack {
+function normalizeChunks(chunks: readonly string[]): {
+  text: string;
+  /** Where the normalized character at `index` came from. */
+  point: (index: number) => MappedPoint | null;
+} {
   const fold = createFolder();
   let text = '';
   /** Where each chunk starts in the normalized text. */
@@ -360,8 +386,8 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
   };
 }
 
-/** `whole` without its footnote marks, each character still mapped back to its source. */
-function withoutFootnotes(whole: Haystack): Haystack {
+/** The page's normalized text without its footnote marks. */
+function withoutFootnotes(whole: string): Haystack {
   let text = '';
   /** Where each stretch between two marks starts: in this text, and in the whole one. */
   const starts: number[] = [];
@@ -370,18 +396,18 @@ function withoutFootnotes(whole: Haystack): Haystack {
   const keepUpTo = (end: number) => {
     starts.push(text.length);
     origins.push(from);
-    text += whole.text.slice(from, end);
+    text += whole.slice(from, end);
   };
-  for (const mark of whole.text.matchAll(FOOTNOTE_MARKS)) {
+  for (const mark of whole.matchAll(FOOTNOTE_MARKS)) {
     keepUpTo(mark.index);
     from = mark.index + mark[0].length;
   }
-  keepUpTo(whole.text.length);
+  keepUpTo(whole.length);
   return {
     text,
-    point(index) {
+    origin(index) {
       const stretch = lastStart(starts, index);
-      return whole.point(index - (starts[stretch] ?? 0) + (origins[stretch] ?? 0));
+      return index - (starts[stretch] ?? 0) + (origins[stretch] ?? 0);
     },
   };
 }

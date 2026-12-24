@@ -259,6 +259,13 @@ describe('footnote marks in the page or the quote (#87)', () => {
     expect(covered(twice, '甲乙丙丁')).toEqual(['甲[1]乙丙丁', '甲乙[2]丙丁']);
   });
 
+  it('are found next to places without any, those as written first and each once', () => {
+    const mixed = ['先说甲[1]乙丙丁。又说甲乙丙丁。再说甲乙丙丁[2]。'];
+    expect(covered(mixed, '甲乙丙丁')).toEqual(['甲乙丙丁', '甲乙丙丁', '甲[1]乙丙丁']);
+    expect(covered(mixed, '甲[1]乙丙丁')).toEqual(['甲[1]乙丙丁', '甲乙丙丁', '甲乙丙丁']);
+    expect(findQuote(mixed, '甲乙丙丁', 2)).toHaveLength(2);
+  });
+
   it('are not years, document numbers or words', () => {
     expect(findQuote(['国发[2023]15号文件'], '国发15号文件')).toEqual([]);
     expect(findQuote(['He [Trump] said so.'], 'He said so.')).toEqual([]);
@@ -293,6 +300,11 @@ describe('quotes wrapped in quotation marks', () => {
 
   it('match with the marks when the page has them', () => {
     expect(covered(['他说「好」。'], '「好」')).toEqual(['「好」']);
+    // Then without them, where that is another place.
+    expect(covered(['交给模型服务，即「交给模型服务」。'], '「交给模型服务」')).toEqual([
+      '「交给模型服务」',
+      '交给模型服务',
+    ]);
   });
 
   it('leave book-title marks and lone marks alone', () => {
