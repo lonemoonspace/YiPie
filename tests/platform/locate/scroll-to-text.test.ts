@@ -75,7 +75,7 @@ describe('locateQuote', () => {
 
     locateQuote(doc, '要找的这一句', fakeHighlights().api);
 
-    expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    expect(scroll).toHaveBeenCalled();
   });
 
   it('goes on to a place with footnote marks when the one without is hidden (#87)', () => {

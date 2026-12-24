@@ -36,12 +36,18 @@ ${Array.from({ length: 300 }, (_, i) => `<p>第${i + 1}段：一瞥会把正文�
 
 /**
  * 120 lines in one element, far taller than the window: the sentence that
- * `scenario:cite` quotes is the 100th, a long way from its middle.
+ * `scenario:cite` quotes is the 100th, a long way from its middle, with
+ * `around` before and after it.
  */
-const oneBlock = (title: string, separator: string, [open, close]: [string, string]) => {
+const oneBlock = (
+  title: string,
+  separator: string,
+  [open, close]: [string, string],
+  around = '',
+) => {
   const lines = Array.from({ length: 120 }, (_, i) =>
     i === 99
-      ? '它在页面里打开一个浮动面板，把正文交给模型。'
+      ? `${around}它在页面里打开一个浮动面板，把正文交给模型。${around}`
       : `第 ${i + 1} 行：这一行只把正文撑长。`,
   );
   return `<!doctype html>
@@ -87,10 +93,13 @@ export const PAGES: Record<string, FixturePage> = {
   '/long.html': { body: longArticle },
   '/lines.html': { body: oneBlock('用换行分段的文章', '<br><br>', ['<div>', '</div>']) },
   '/log.html': {
-    body: oneBlock('自带滚动条的长文', '\n', [
-      '<pre style="height: 200px; overflow: auto">',
-      '</pre>',
-    ]),
+    // The line does not break, and is several times as long as the window is wide.
+    body: oneBlock(
+      '自带滚动条的长文',
+      '\n',
+      ['<pre style="height: 200px; overflow: auto">', '</pre>'],
+      '这一行很长，要往右滚动才看得到。'.repeat(12),
+    ),
   },
   '/strict-csp.html': {
     headers: {

@@ -214,15 +214,16 @@ function highlights(serviceWorker: Worker, tabId: number) {
       func: async () => {
         const highlight = CSS.highlights.get('yipie-quote');
         const ranges = highlight ? ([...highlight] as Range[]) : [];
-        const tops = ranges.map((range) => range.getBoundingClientRect().top);
+        const before = ranges.map((range) => range.getBoundingClientRect());
         await new Promise((resolve) => setTimeout(resolve, 200));
         return ranges.map((range, index) => {
-          const { left, top, height } = range.getBoundingClientRect();
-          const drawn = document.elementFromPoint(left + 4, top + height / 2);
-          return {
-            passage: range.toString(),
-            seen: top === tops[index] && drawn === range.startContainer.parentElement,
-          };
+          const { left, right, top, height } = range.getBoundingClientRect();
+          const isAtRest = left === before[index]?.left && top === before[index]?.top;
+          const isDrawn = [left + 4, right - 4].every(
+            (x) =>
+              document.elementFromPoint(x, top + height / 2) === range.startContainer.parentElement,
+          );
+          return { passage: range.toString(), seen: isAtRest && isDrawn };
         });
       },
     });
@@ -264,7 +265,7 @@ test('a quote in the answer finds its passage in the page, without changing the 
 
 for (const [path, layout] of [
   ['/lines.html', 'one element taller than the window'],
-  ['/log.html', 'a box with a scrollbar of its own'],
+  ['/log.html', 'a box with scrollbars of its own'],
 ] as const) {
   test(`a quote in ${layout} is scrolled into view (#88)`, async ({
     context,
@@ -285,6 +286,28 @@ for (const [path, layout] of [
       .toEqual([{ passage: '它在页面里打开一个浮动面板', seen: true }]);
   });
 }
+
+test('a quote clicked again on the way there is still scrolled into view (#88)', async ({
+  context,
+  server,
+  serviceWorker,
+  openPanel,
+  panelFrame,
+}) => {
+  await useModel(serviceWorker, server, 'scenario:cite');
+  const { page, frame } = await open(context, `${server.origin}/lines.html`, openPanel, panelFrame);
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+
+  const quote = frame.getByRole('button', { name: '在网页中定位引用 1' });
+  await quote.click();
+  await page.waitForFunction(() => scrollY > 0);
+  await quote.click();
+
+  const tabId = await tabIdOf(serviceWorker, page);
+  await expect
+    .poll(() => highlights(serviceWorker, tabId))
+    .toEqual([{ passage: '它在页面里打开一个浮动面板', seen: true }]);
+});
 
 test('quotes are checked against the page text, and checked again after a restore', async ({
   context,
