@@ -76,13 +76,37 @@ describe('the general settings', () => {
   });
 });
 
-describe('two changes in quick succession', () => {
-  let state: GeneralSettingsState;
-  function Probe() {
-    state = useGeneralSettings();
-    return null;
-  }
+let state: GeneralSettingsState;
+function Probe() {
+  state = useGeneralSettings();
+  return null;
+}
 
+describe('a change saved while the settings are being read', () => {
+  it('is not taken back by the read, which is made again (#74)', async () => {
+    act(() => root.render(<Probe />));
+    await calls[0]?.answer(viewWith({}));
+    // Another tab has changed them, and the answer takes its time.
+    await act(() => fakeBrowser.storage.local.set({ 'general-settings': {} }));
+    act(() => void state.update({ theme: 'dark' }));
+
+    await calls[2]?.answer(viewWith({ theme: 'dark' }));
+    await calls[1]?.answer(viewWith({}));
+    expect(state.view?.settings.theme).toBe('dark');
+
+    expect(calls.slice(1).map(({ method }) => method)).toEqual([
+      'settings.get',
+      'settings.patch',
+      'settings.get',
+    ]);
+    await calls[3]?.answer(viewWith({ theme: 'dark', fontSize: 'large' }));
+    expect(state.view?.settings).toMatchObject({ theme: 'dark', fontSize: 'large' });
+  });
+});
+
+// The settings page disables its controls while a change is being saved, so
+// there it takes one change at a time: this holds for whatever else uses them.
+describe('two changes in quick succession', () => {
   beforeEach(async () => {
     act(() => root.render(<Probe />));
     await calls[0]?.answer(viewWith({}));

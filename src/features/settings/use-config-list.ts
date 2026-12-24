@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ListView } from '@/contract/rpc';
 import { SELECTION_KEY } from '@/contract/selection';
 import type { StorageKey } from '@/contract/storage';
@@ -36,35 +36,44 @@ export interface ConfigList<T> {
  * another section, or a change in another tab. So is it when the defaults
  * (`local:selection`) change, from another tab or the panel's menus: which
  * row is the default is part of the view, and the delete confirmation
- * announces where the default goes from it. Only the latest read is shown.
+ * announces where the default goes from it. Only the latest read is shown, and
+ * none that began before a change was answered.
  */
 export function useConfigList<T>(load: () => Promise<ListView<T>>, key: StorageKey): ConfigList<T> {
   const [view, setView] = useState<ListView<T> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<ChangeStatus>({ kind: 'idle' });
 
-  useEffect(() => {
-    let active = true;
-    let reads = 0;
-    const read = () => {
-      const current = ++reads;
-      const latest = () => active && current === reads;
-      load().then(
-        (loaded) => {
-          if (!latest()) return;
-          setView(loaded);
-          setLoadError(null);
-        },
-        (error: unknown) => latest() && setLoadError(messageOf(error)),
-      );
+  /** The read whose answer counts: the newest, null once that is here. */
+  const awaited = useRef<symbol | null>(null);
+
+  const read = useCallback(() => {
+    const ticket = Symbol('read');
+    awaited.current = ticket;
+    /** Whether the answer just in is the one that counts. */
+    const counts = () => {
+      if (awaited.current !== ticket) return false;
+      awaited.current = null;
+      return true;
     };
+    load().then(
+      (loaded) => {
+        if (!counts()) return;
+        setView(loaded);
+        setLoadError(null);
+      },
+      (error: unknown) => counts() && setLoadError(messageOf(error)),
+    );
+  }, [load]);
+
+  useEffect(() => {
     read();
     const stop = onStoredChange([key, SELECTION_KEY], read);
     return () => {
-      active = false;
+      awaited.current = null;
       stop();
     };
-  }, [load, key]);
+  }, [read, key]);
 
   const change = useCallback(
     async (send: () => Promise<ListView<T>>, describe: (next: ListView<T>) => string) => {
@@ -75,13 +84,15 @@ export function useConfigList<T>(load: () => Promise<ListView<T>>, key: StorageK
         setLoadError(null);
         const backedUp = next.quarantined ? t('list.quarantinedNote') : '';
         setStatus({ kind: 'done', message: `${describe(next)}${backedUp}` });
+        // A read still on its way may bring the list from before the change.
+        if (awaited.current !== null) read();
         return next;
       } catch (error) {
         setStatus({ kind: 'failed', message: t('list.failed', { detail: messageOf(error) }) });
         return null;
       }
     },
-    [],
+    [read],
   );
 
   return { view, loadError, status, change };
