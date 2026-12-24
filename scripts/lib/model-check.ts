@@ -1,10 +1,10 @@
-import { pickModel, type StartService } from '../../src/domain/onboarding.ts';
+import { isOfFamily, pickModel, type StartService } from '../../src/domain/onboarding.ts';
 
 /** The parts used here of https://models.dev/api.json, keyed by provider and by model. */
 export type Catalogue = Record<string, { models: Record<string, CatalogueModel> } | undefined>;
 
 export interface CatalogueModel {
-  /** `deprecated` once the service has announced its end; absent while it is current. */
+  /** `alpha` or `beta` before it is finished, `deprecated` once its end is announced; else absent. */
   status?: string;
   /** US dollars per million tokens. */
   cost?: { input?: number; output?: number };
@@ -48,8 +48,14 @@ export function checkStartModels(
     }
     const picked = pickModel(Object.keys(models), service);
     const problems = problemsOf(service.model, models, service);
-    if (picked === null) problems.push('从它的列表里一个也选不出来');
-    else if (picked !== service.model) problems.push(...problemsOf(picked, models, service));
+    if (picked === null) {
+      problems.push('从它的列表里一个也选不出来');
+    } else {
+      if (picked !== service.model) problems.push(...problemsOf(picked, models, service));
+      if (!isOfFamily(picked, service)) {
+        problems.push(`families 里的系列都没有了，页面会退到 ${picked}`);
+      }
+    }
     return {
       service: service.id,
       picked,
@@ -68,6 +74,7 @@ function problemsOf(
   if (model === undefined) return [`${id} 不在目录里`];
   const problems: string[] = [];
   if (model.status === 'deprecated') problems.push(`${id} 已被标为弃用`);
+  else if (model.status !== undefined) problems.push(`${id} 还在 ${model.status} 阶段`);
   const paid = (model.cost?.input ?? 0) > 0 || (model.cost?.output ?? 0) > 0;
   if (service.free === 'some' && paid) problems.push(`${id} 要收费（${priceOf(model)}）`);
   return problems;

@@ -165,19 +165,19 @@ const SPECIALIZED = /cod[ei]|cyber|legal|health|math|search|ocr|translat|[-/]mt-
 /**
  * The model to choose first from a service's list, null to leave the choice
  * to the user: the newest of the first of its families that the list has. An
- * address of the user's own is tried with every family below. A list without
- * any of them says little about cost: a paid service's other models may ask
- * a hundred times the price, so none is chosen there; elsewhere it is the
- * first general chat model in the service's own order.
+ * address of the user's own is tried with the families of every service above.
+ * A list without any of them says little about cost: a paid service's other
+ * models may ask a hundred times the price, so none is chosen there; elsewhere
+ * it is the first general chat model in the service's own order.
  */
 export function pickModel(
   listed: readonly string[],
   service: Pick<StartService, 'families' | 'free'> | null,
 ): string | null {
   const chat = chatModels(listed);
-  const families = (service?.families ?? KEY_SERVICES.flatMap((known) => known.families)).map(
-    familyPattern,
-  );
+  const families = (
+    service?.families ?? [...KEY_SERVICES, ...FREE_SERVICES].flatMap((known) => known.families)
+  ).map(familyPattern);
   const candidates =
     service?.free === 'some'
       ? chat.filter((id) => id.endsWith(':free') || families.some((family) => family.test(id)))
@@ -188,6 +188,11 @@ export function pickModel(
   }
   if (service !== null && service.free === undefined) return null;
   return candidates.find((id) => !SPECIALIZED.test(id)) ?? candidates[0] ?? null;
+}
+
+/** Whether `id` is of a family the service names, rather than what `pickModel` falls back on. */
+export function isOfFamily(id: string, { families }: Pick<StartService, 'families'>): boolean {
+  return families.some((family) => familyPattern(family).test(id));
 }
 
 /**

@@ -25,10 +25,13 @@ describe('checkStartModels', () => {
     });
   });
 
-  it('reports a model that has left the catalogue or is on its way out', () => {
+  it('reports a model that has left the catalogue, is on its way out or not finished', () => {
     expect(check({ 'gpt-7-luna': {} })?.problems).toEqual(['gpt-6-luna 不在目录里']);
     expect(check({ 'gpt-6-luna': { status: 'deprecated' } })?.problems).toEqual([
       'gpt-6-luna 已被标为弃用',
+    ]);
+    expect(check({ 'gpt-6-luna': { status: 'beta' } })?.problems).toEqual([
+      'gpt-6-luna 还在 beta 阶段',
     ]);
   });
 
@@ -36,6 +39,13 @@ describe('checkStartModels', () => {
     const result = check({ 'gpt-9-astra': {} });
     expect(result?.picked).toBeNull();
     expect(result?.problems).toContain('从它的列表里一个也选不出来');
+  });
+
+  it('reports a choice outside the families, which the page makes once they are all gone', () => {
+    const gone = { families: ['gpt-*-sol'], free: 'all' } as const;
+    const result = check({ 'gpt-6-luna': {} }, gone);
+    expect(result?.picked).toBe('gpt-6-luna');
+    expect(result?.problems).toEqual(['families 里的系列都没有了，页面会退到 gpt-6-luna']);
   });
 
   it('reports a price where only some models are free', () => {

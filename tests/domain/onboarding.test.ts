@@ -92,6 +92,8 @@ describe('pickModel', () => {
 
   it("tries the known families on an address of the user's own, then its first general model", () => {
     expect(pickModel(['team/glm-5.3', 'team/glm-5.3-flash'], null)).toBe('team/glm-5.3-flash');
+    // Also those named under a free service only.
+    expect(pickModel(['gemini-2.5-flash', 'gemini-3.8-flash'], null)).toBe('gemini-3.8-flash');
     expect(
       pickModel(
         ['text-embedding-3-small', 'whisper-1', 'dall-e-3', 'tts-1', 'codex', 'some-chat-model'],
