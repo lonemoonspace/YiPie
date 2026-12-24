@@ -177,6 +177,12 @@ export function createConversation(deps: ConversationDeps): Conversation {
    * else (a stop, a request) is not part of it any more (#57).
    */
   let pickedSince = 0;
+  /**
+   * The user asked for a summary that waits for the picks on their way: a
+   * pick made after that starts a new run of picks, though `action` stayed
+   * as it was so that the summary can follow them (PR #83 review).
+   */
+  let picksAsked = false;
   /** Bumped by `dispose`: a save answered after it is not shown. */
   let generation = 0;
   /** Counts saves: the background keeps the newest, and only the newest one's result is shown. */
@@ -483,6 +489,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
   // while the pick changes the default the user chose in the menu. A pick
   // already sent cannot be called back anyway, so taking back only the ones
   // still queued behind it would store an older pick than the menu shows.
+  // Closing the panel (`dispose`) does not either: the next panel opens with
+  // the default stored, which should be the pick the menu showed last, not
+  // an older one that was on its way. Only nothing is shown any more.
   let modelPicking = false;
   let promptPicking = false;
   let promptPicked = false;
@@ -532,7 +541,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
   };
   /** A pick is the latest action; one made right after another pick goes on with it. */
   const makePick = (): PickMade => {
-    if (picked !== action) pickedSince = action + 1;
+    if (picked !== action || picksAsked) pickedSince = action + 1;
+    picksAsked = false;
     picked = ++action;
     failedPick = null;
     drop();
@@ -650,6 +660,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       if (waiting && (modelPicking || promptPicking) && picked === action) {
         waiting = false;
         failedPick = null;
+        picksAsked = true;
         deps.dispatch({ type: 'start', question: null, keep: 0 });
         return;
       }

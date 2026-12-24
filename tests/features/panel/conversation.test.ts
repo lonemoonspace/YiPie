@@ -472,6 +472,66 @@ describe('conversation: without summarizing on opening', () => {
     expect(h.state().turns.map((turn) => turn.text)).toEqual(['总结']);
   });
 
+  it('still reports a failed pick that the summary waited for (#27)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    const h = harness({
+      setup: off,
+      scripts: [answer('不该有')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.summarize();
+    await settle();
+    refuse(new Error('read-only'));
+    await settle();
+
+    expect(h.state()).toMatchObject({
+      phase: 'error',
+      modelId: 'm1',
+      problem: { kind: 'switch', detail: 'read-only' },
+    });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('does not let a pick the summary waited for take over a pick made after it (PR #83 review)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    let storePrompt: () => void = () => {};
+    const h = harness({
+      setup: off,
+      scripts: [answer('速读的总结'), answer('再来一次')],
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.summarize();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    refuse(new Error('read-only'));
+    await settle();
+
+    // Asking for the summary ended that run of picks: the prompt pick goes on.
+    expect(h.state().problem).toBeNull();
+
+    storePrompt();
+    await settle();
+
+    expect(h.requests).toHaveLength(1);
+    expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['速读的总结']);
+
+    // Retry answers the turn again; it does not make the failed model pick again.
+    h.conversation.retry();
+    await settle();
+    expect(h.choose).toHaveBeenCalledTimes(1);
+    expect(h.requests).toHaveLength(2);
+  });
+
   it('sends the model name picked under a configuration along with it', async () => {
     const h = harness({ setup: off, scripts: [answer('总结')] });
     await h.conversation.open();
@@ -857,6 +917,20 @@ describe('conversation: one request at a time', () => {
       phase: 'stopped',
       turns: [{ text: '总结', status: 'done' }],
     });
+  });
+
+  it('takes no blank question, and none while a request is in flight (#56)', async () => {
+    const h = harness({ scripts: [answer('总结'), { texts: ['回'], hang: true }] });
+    await h.conversation.open();
+    await settle();
+
+    expect(h.conversation.ask('  \n ')).toBe(false);
+    expect(h.conversation.ask('第一问')).toBe(true);
+    expect(h.conversation.ask('第二问')).toBe(false);
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state().turns.map((turn) => turn.question)).toEqual([null, '第一问']);
   });
 
   it('keeps no half summary of a run a pick dropped, when stopped before the pick is stored (#56)', async () => {
@@ -1274,6 +1348,31 @@ describe('conversation: the model menu', () => {
     expect(h.choose).toHaveBeenLastCalledWith({ id: 'm2' });
     expect(h.requests).toHaveLength(2);
     expect(h.state()).toMatchObject({ phase: 'done', problem: null });
+  });
+
+  it('still stores the newest pick queued when the panel closes, and shows nothing (#57)', async () => {
+    let storeFirst: () => void = () => {};
+    const h = harness({
+      setup: { autoSummarize: false },
+      choose: (pick) =>
+        pick.id === 'm2'
+          ? new Promise((resolve) => (storeFirst = () => resolve({})))
+          : Promise.resolve({}),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    h.conversation.switchModel({ id: 'm1' });
+    const before = h.events.length;
+    h.conversation.dispose();
+    storeFirst();
+    await settle();
+
+    // What the menu showed last is the default the next panel opens with.
+    expect(h.choose.mock.calls.map(([pick]) => pick.id)).toEqual(['m2', 'm1']);
+    expect(h.events.slice(before)).toEqual([]);
   });
 
   it('puts the menu back on the stored default when a pick fails after a stop (#57)', async () => {

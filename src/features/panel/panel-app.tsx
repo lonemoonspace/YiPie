@@ -487,7 +487,7 @@ function CopyButton({ text, label, title, icon = false }: CopyButtonProps) {
   );
 }
 
-function AskForm({ enabled, ask }: { enabled: boolean; ask: Conversation['ask'] }) {
+export function AskForm({ enabled, ask }: { enabled: boolean; ask: Conversation['ask'] }) {
   const [question, setQuestion] = useState('');
   const ready = enabled && question.trim() !== '';
   const hintId = useId();

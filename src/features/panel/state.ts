@@ -349,8 +349,8 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         ...state,
         phase: 'stopped',
         retrying: null,
-        // Stopped during a pick, before its turn began again: the turn on
-        // screen keeps what it was.
+        // Stopped during a pick, before its turn began again: the pick has
+        // already emptied the turn (`dropRun`), so it stops with no answer.
         turns: updateLast(state.turns, (turn) =>
           turn.status === 'pending' ? { ...turn, status: 'stopped', usage: event.usage } : turn,
         ),
@@ -382,22 +382,14 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
 }
 
 /**
- * A pick drops the run in flight (§4.4, decision 6): what it had shown goes
- * with it. The turn has no answer until it runs again, so a stop before then
- * leaves nothing to follow up on (#56). A finished turn stays as it is.
+ * A pick from a menu drops the run in flight, to run the turn again with the
+ * new default: what the run had shown goes with it. The turn has no answer
+ * until it runs again, so a stop before then leaves nothing to follow up on
+ * (#56). A finished turn stays as it is.
  */
 function dropRun(turns: Turn[]): Turn[] {
   return updateLast(turns, (turn) =>
-    turn.status === 'pending'
-      ? {
-          question: turn.question,
-          text: '',
-          reasoning: '',
-          status: 'pending',
-          usage: null,
-          cut: null,
-        }
-      : turn,
+    turn.status === 'pending' ? { ...turn, text: '', reasoning: '', usage: null, cut: null } : turn,
   );
 }
 
