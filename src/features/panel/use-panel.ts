@@ -92,9 +92,8 @@ export function usePanel(): PanelControls {
           applyLocale(next);
           setLocaleState(next);
           // Built-in prompts not stored yet are named in the interface
-          // language (#73). Asked after this answer, the background has
-          // taken the new language too: it reads the change before it
-          // answers this panel.
+          // language (#73); the background reads it again when asked for
+          // the prompts.
           if (shown !== null && next !== shown) conversation.menusChanged();
           shown = next;
         },

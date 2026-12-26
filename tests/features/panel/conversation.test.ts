@@ -752,6 +752,105 @@ describe('conversation: defaults changed elsewhere (#73)', () => {
 
     expect(h.events.slice(before).map((event) => event.type)).not.toContain('models');
   });
+
+  it('reads the menus again when a pick made meanwhile set the read aside (PR #106 review)', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({
+      setup: stored,
+      choose: (pick) => {
+        stored.config = { ...config, id: pick.id };
+        return Promise.resolve({});
+      },
+    });
+    await h.conversation.open();
+    await settle();
+
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'ready', modelId: 'm2', promptId: 'p2' });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('shows only the newest read of the menus, whatever order they come back in', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    const held: (() => void)[] = [];
+    let hold = false;
+    const conversation = createConversation({
+      ...h.deps,
+      setup: () => {
+        // What is stored when the read is made, answered when the test says.
+        const read = h.deps.setup();
+        if (!hold) return read;
+        return new Promise((resolve) => held.push(() => resolve(read)));
+      },
+    });
+    await conversation.open();
+    await settle();
+
+    hold = true;
+    stored.promptId = 'p2';
+    conversation.menusChanged();
+    stored.promptId = 'p1';
+    conversation.menusChanged();
+    held[1]?.();
+    await settle();
+    held[0]?.();
+    await settle();
+
+    expect(h.state().promptId).toBe('p1');
+  });
+
+  it('reads the menus again later when a read fails', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    let fail = false;
+    const conversation = createConversation({
+      ...h.deps,
+      setup: () => (fail ? Promise.reject(new Error('background gone')) : h.deps.setup()),
+    });
+    await conversation.open();
+    await settle();
+
+    fail = true;
+    stored.config = m2;
+    conversation.menusChanged();
+    await settle();
+    expect(h.state().modelId).toBe('m1');
+
+    // The next time nothing is on its way, here after a prompt pick.
+    fail = false;
+    stored.promptId = 'p2';
+    conversation.switchPrompt('p2');
+    await settle();
+
+    expect(h.state()).toMatchObject({ modelId: 'm2', promptId: 'p2', problem: null });
+  });
+
+  it('shows nothing for a change told after the panel has gone away, and follows again once opened again', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.dispose();
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    h.conversation.modelsChanged();
+    await settle();
+    expect(h.state().promptId).toBe('p1');
+
+    // React's strict mode runs the panel's effect twice on one conversation.
+    await h.conversation.open();
+    await settle();
+    stored.config = m2;
+    h.conversation.menusChanged();
+    await settle();
+    expect(h.state()).toMatchObject({ modelId: 'm2', promptId: 'p2' });
+  });
 });
 
 describe('conversation: checking quotes against the page (§4.6)', () => {

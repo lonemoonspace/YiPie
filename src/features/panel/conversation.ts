@@ -205,8 +205,16 @@ export function createConversation(deps: ConversationDeps): Conversation {
   let failedPick: (() => void) | null = null;
   /** The latest run found no model: one set up now lets it run (`modelsChanged`). */
   let noModel = false;
-  /** The menus changed in storage while something on its way kept them as they were (#73). */
+  /**
+   * The menus may not show what is stored: it changed while something on
+   * its way kept them as they were, or a read of it has not been shown yet
+   * (#73). Cleared only once a read is shown.
+   */
   let menusBehind = false;
+  /** Counts reads of the menus: only the newest one is shown (PR #106 review). */
+  let menusRead = 0;
+  /** Set by `dispose`, cleared by `open`: the menus are not read in between. */
+  let gone = false;
 
   /** Fills both menus from what the settings say now. */
   const menus = (setup: RunSetup) => {
@@ -524,12 +532,23 @@ export function createConversation(deps: ConversationDeps): Conversation {
    * picking the same entry again is a change (#27).
    */
   const showStored = () => {
-    menusBehind = false;
+    menusBehind = true;
     const at = action;
+    const read = ++menusRead;
     deps.setup().then(
       (setup) => {
-        if (at === action) menus(setup);
+        // A newer read is on its way, or the panel went away.
+        if (read !== menusRead || gone) return;
+        // Something started meanwhile: it shows the menus itself, or they
+        // are read again once it ends (PR #106 review).
+        if (at !== action) {
+          catchUp();
+          return;
+        }
+        menusBehind = false;
+        menus(setup);
       },
+      // Read again the next time nothing is on its way.
       () => undefined,
     );
   };
@@ -539,7 +558,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
    * is stored (#73).
    */
   const catchUp = () => {
-    if (!menusBehind || run !== null || modelPicking || promptPicking) return;
+    if (gone || !menusBehind || run !== null || modelPicking || promptPicking) return;
     showStored();
   };
   const menusChanged = () => {
@@ -622,6 +641,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
   return {
     async open(opening = 'page') {
+      gone = false;
       const opened = ++action;
       const current = () => opened === action;
       mode = opening;
@@ -735,6 +755,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     dispose() {
       noModel = false;
       menusBehind = false;
+      gone = true;
       action += 1;
       generation += 1;
       failedPick = null;
