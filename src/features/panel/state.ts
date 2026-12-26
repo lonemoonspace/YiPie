@@ -91,7 +91,8 @@ export type SnapshotNote =
  * (docs/development-plan.md §4.2). Before the first run it is attaching;
  * after restoring a saved conversation, restored; when the settings say not
  * to summarize on opening, ready until the user asks for one. Text received before a
- * stop or an error stays on screen.
+ * stop or an error stays on screen; a pick from a menu drops the run in
+ * flight, and what it had shown with it.
  */
 export interface PanelState {
   phase:
@@ -266,12 +267,13 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
       if (event.waiting === true) {
         return { ...state, phase: 'ready', promptId: event.promptId, problem: null };
       }
-      // What is on screen stays until the new summary starts.
+      // The finished turns stay on screen until the new summary starts.
       return {
         ...state,
         phase: 'extracting',
         promptId: event.promptId,
         retrying: null,
+        turns: dropRun(state.turns),
         problem: null,
       };
     case 'select': {
@@ -294,6 +296,7 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         models,
         modelId: event.modelId,
         retrying: null,
+        turns: dropRun(state.turns),
         problem: null,
       };
     }
@@ -346,8 +349,8 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         ...state,
         phase: 'stopped',
         retrying: null,
-        // Stopped during a pick, before its turn began again: the turn on
-        // screen keeps what it was.
+        // Stopped during a pick, before its turn began again: the pick has
+        // already emptied the turn (`dropRun`), so it stops with no answer.
         turns: updateLast(state.turns, (turn) =>
           turn.status === 'pending' ? { ...turn, status: 'stopped', usage: event.usage } : turn,
         ),
@@ -376,6 +379,18 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
       return { ...state, turns };
     }
   }
+}
+
+/**
+ * A pick from a menu drops the run in flight, to run the turn again with the
+ * new default: what the run had shown goes with it. The turn has no answer
+ * until it runs again, so a stop before then leaves nothing to follow up on
+ * (#56). A finished turn stays as it is.
+ */
+function dropRun(turns: Turn[]): Turn[] {
+  return updateLast(turns, (turn) =>
+    turn.status === 'pending' ? { ...turn, text: '', reasoning: '', usage: null, cut: null } : turn,
+  );
 }
 
 function updateLast(turns: Turn[], change: (turn: Turn) => Turn): Turn[] {

@@ -108,8 +108,12 @@ export interface Conversation {
   open: (mode?: PanelMode) => Promise<void>;
   /** Starts over with a new summary of the page. */
   summarize: () => void;
-  /** Asks a follow-up question about the page. */
-  ask: (question: string) => void;
+  /**
+   * Asks a follow-up question about the page. False when it cannot be asked
+   * now (blank, nothing answered yet, or a request in flight): nothing
+   * happens, and the question stays where the user typed it (#56).
+   */
+  ask: (question: string) => boolean;
   /**
    * Runs the latest turn again. With `cut`, a page sent as it is (`nothing`)
    * is cut this once; the setting stays as it is.
@@ -132,6 +136,12 @@ export interface Conversation {
    * restore). A save already sent is still stored: it is the conversation.
    */
   dispose: () => void;
+}
+
+/** When a pick from a menu was made: its action, and the panel's `generation`. */
+interface PickMade {
+  at: number;
+  life: number;
 }
 
 /** How a page sent as it is gets cut when the service refused it as too long. */
@@ -160,6 +170,19 @@ export function createConversation(deps: ConversationDeps): Conversation {
   let action = 0;
   /** The action of the newest pick from either menu; 0 once a pick failed. */
   let picked = 0;
+  /**
+   * The action of the first pick in the latest run of picks: picks made one
+   * after another, with nothing else in between, go on together, and a
+   * failure of any of them stops the others. A pick made before something
+   * else (a stop, a request) is not part of it any more (#57).
+   */
+  let pickedSince = 0;
+  /**
+   * The user asked for a summary that waits for the picks on their way: a
+   * pick made after that starts a new run of picks, though `action` stayed
+   * as it was so that the summary can follow them (PR #83 review).
+   */
+  let picksAsked = false;
   /** Bumped by `dispose`: a save answered after it is not shown. */
   let generation = 0;
   /** Counts saves: the background keeps the newest, and only the newest one's result is shown. */
@@ -461,6 +484,14 @@ export function createConversation(deps: ConversationDeps): Conversation {
   // again with the new model. Only the newest pick of each menu reports
   // (createLatestOnly), and nothing follows once the user has done something
   // else or the panel has gone away.
+  //
+  // A stop does not take a pick back: it ends the conversation's request,
+  // while the pick changes the default the user chose in the menu. A pick
+  // already sent cannot be called back anyway, so taking back only the ones
+  // still queued behind it would store an older pick than the menu shows.
+  // Closing the panel (`dispose`) does not either: the next panel opens with
+  // the default stored, which should be the pick the menu showed last, not
+  // an older one that was on its way. Only nothing is shown any more.
   let modelPicking = false;
   let promptPicking = false;
   let promptPicked = false;
@@ -472,27 +503,53 @@ export function createConversation(deps: ConversationDeps): Conversation {
     if (fresh) restart();
     else retry();
   };
-  const pickFailed = (error: unknown, again: () => void) => {
-    if (picked !== action) return;
+  /**
+   * The menus show a pick at once; when it was not stored, they go back to
+   * the defaults as stored, so they say what the next request uses and
+   * picking the same entry again is a change (#27).
+   */
+  const showStored = () => {
+    const at = action;
+    deps.setup().then(
+      (setup) => {
+        if (at === action) menus(setup);
+      },
+      () => undefined,
+    );
+  };
+  const pickFailed = (error: unknown, again: () => void, made: PickMade) => {
+    // The user did something else after this pick (stopped, asked, picked
+    // again after a stop): its failure is not about what they are doing now,
+    // and takes over neither a newer pick nor Retry (#57).
+    if (picked !== action || made.at < pickedSince) {
+      // A newer pick from the other menu may have been waiting for this one.
+      follow();
+      // Unless something on its way reads the settings again, the menu
+      // still shows this pick.
+      if (made.life === generation && run === null && !modelPicking && !promptPicking) {
+        showStored();
+      }
+      return;
+    }
     // The other menu's pick, if still on its way, starts nothing after this.
     picked = 0;
     promptPicked = false;
     drop();
     failedPick = again;
-    const failure = action;
     deps.dispatch({ type: 'failed', problem: { kind: 'switch', detail: messageOf(error) } });
-    // The menu showed the pick at once; it goes back to the defaults as
-    // stored, so the menu says what the next request uses and picking the
-    // same entry again is a change (#27).
-    deps.setup().then(
-      (setup) => {
-        if (failure === action) menus(setup);
-      },
-      () => undefined,
-    );
+    showStored();
   };
-  let lastModelPick: ModelPick | null = null;
-  let lastPromptPick: string | null = null;
+  /** A pick is the latest action; one made right after another pick goes on with it. */
+  const makePick = (): PickMade => {
+    if (picked !== action || picksAsked) pickedSince = action + 1;
+    picksAsked = false;
+    picked = ++action;
+    failedPick = null;
+    drop();
+    return { at: picked, life: generation };
+  };
+  let lastModelPick: { pick: ModelPick; made: PickMade } | null = null;
+  let lastPromptPick: { id: string; made: PickMade } | null = null;
   const pickModel = createModelSwitcher({
     choose: deps.choose,
     chosen: () => {
@@ -501,10 +558,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
     },
     failed: (error) => {
       modelPicking = false;
-      const pick = lastModelPick;
-      pickFailed(error, () => {
-        if (pick !== null) switchModel(pick);
-      });
+      // The newest pick is the one that reports.
+      const last = lastModelPick;
+      if (last !== null) pickFailed(error, () => switchModel(last.pick), last.made);
     },
   });
   const pickPrompt = createLatestOnly({
@@ -515,28 +571,20 @@ export function createConversation(deps: ConversationDeps): Conversation {
     },
     failed: (error) => {
       promptPicking = false;
-      const id = lastPromptPick;
-      pickFailed(error, () => {
-        if (id !== null) switchPrompt(id);
-      });
+      const last = lastPromptPick;
+      if (last !== null) pickFailed(error, () => switchPrompt(last.id), last.made);
     },
   });
 
   function switchModel(pick: ModelPick) {
-    picked = ++action;
-    failedPick = null;
-    lastModelPick = pick;
-    drop();
+    lastModelPick = { pick, made: makePick() };
     deps.dispatch({ type: 'select', modelId: pick.id, model: pick.model, waiting });
     modelPicking = true;
     pickModel(pick);
   }
 
   function switchPrompt(id: string) {
-    picked = ++action;
-    failedPick = null;
-    lastPromptPick = id;
-    drop();
+    lastPromptPick = { id, made: makePick() };
     deps.dispatch({ type: 'selectPrompt', promptId: id, waiting });
     promptPicking = true;
     promptPicked = true;
@@ -612,6 +660,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       if (waiting && (modelPicking || promptPicking) && picked === action) {
         waiting = false;
         failedPick = null;
+        picksAsked = true;
         deps.dispatch({ type: 'start', question: null, keep: 0 });
         return;
       }
@@ -620,8 +669,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
     ask(question) {
       const text = question.trim();
-      if (text === '' || run !== null || history.length === 0) return;
+      if (text === '' || run !== null || history.length === 0) return false;
       void start(text);
+      return true;
     },
 
     retry,

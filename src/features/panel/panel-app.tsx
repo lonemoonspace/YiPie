@@ -487,14 +487,14 @@ function CopyButton({ text, label, title, icon = false }: CopyButtonProps) {
   );
 }
 
-function AskForm({ enabled, ask }: { enabled: boolean; ask: Conversation['ask'] }) {
+export function AskForm({ enabled, ask }: { enabled: boolean; ask: Conversation['ask'] }) {
   const [question, setQuestion] = useState('');
   const ready = enabled && question.trim() !== '';
   const hintId = useId();
   const send = () => {
     if (!ready) return;
-    ask(question);
-    setQuestion('');
+    // A question the conversation did not take stays in the box (#56).
+    if (ask(question)) setQuestion('');
   };
 
   return (
