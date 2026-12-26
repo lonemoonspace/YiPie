@@ -4,8 +4,10 @@ import type { FakeServer } from './fake-llm/server';
 import {
   E2E_KEY as KEY,
   expect,
+  storeDefaults,
   storeModels,
   storePrompts,
+  storeSettings,
   stored,
   test,
   useModel,
@@ -370,6 +372,39 @@ test('the prompt menu makes another built-in prompt the default and starts over 
     version: 1,
     data: { defaultPromptId: 'builtin-quick' },
   });
+});
+
+test('the menus follow defaults and a language changed elsewhere, and ask nothing again', async ({
+  context,
+  server,
+  serviceWorker,
+  openPanel,
+  panelFrame,
+}) => {
+  await storeModels(serviceWorker, server, [
+    { id: 'main', name: '主力', model: 'scenario:chat' },
+    { id: 'spare', name: '备用', model: 'scenario:normal' },
+  ]);
+  const { frame } = await openOn(context, server, openPanel, panelFrame);
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  // By class: their names change with the interface language below.
+  const models = frame.locator('select.menu.model');
+  const prompts = frame.locator('select.menu.prompt');
+  await expect(models).toHaveValue('main');
+  await expect(prompts).toHaveValue('builtin-summary');
+  const before = server.requests.length;
+
+  // The settings page, or a panel in another tab, picks other defaults (#73).
+  await storeDefaults(serviceWorker, { defaultModelId: 'spare', defaultPromptId: 'builtin-quick' });
+  await expect(models).toHaveValue('spare');
+  await expect(prompts).toHaveValue('builtin-quick');
+
+  // Built-in prompts not stored yet are named in the interface language.
+  await storeSettings(serviceWorker, { interfaceLanguage: 'en' });
+  await expect(prompts.locator('option:checked')).toHaveText('Quick read');
+
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  expect(server.requests.length).toBe(before);
 });
 
 test('with summarizing on opening turned off, the panel waits for the user to ask', async ({
