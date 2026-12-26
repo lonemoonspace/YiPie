@@ -69,13 +69,14 @@ export default defineBackground(() => {
     (view) => void applySettings(view),
     (error: unknown) => logger.error('Could not read the general settings:', error),
   );
-  // And again whenever they change, whoever wrote them.
-  onStoredChange([GENERAL_SETTINGS_KEY], () => {
+  // And again whenever they change, whoever wrote them. Reads of storage are
+  // answered in the order they were made, so the last one taken is the newest.
+  const takeSettings = () =>
     settings
       .get()
       .then((view) => (applySettings(view) ? retitleContextMenu() : undefined))
       .catch((error: unknown) => logger.error('Could not apply the general settings:', error));
-  });
+  onStoredChange([GENERAL_SETTINGS_KEY], () => void takeSettings());
 
   /**
    * Runs a panel's write in the queue, if the panel is still the one attached
@@ -124,7 +125,13 @@ export default defineBackground(() => {
       // Like every write that assumes the panel is attached, checked again in the queue.
       'models.disableStreamUsage': ({ id }, context) =>
         whileAttached(context, () => models.disableStreamUsageUnqueued(id)),
-      'prompts.list': () => prompts.list(),
+      // The built-in prompts are named in the interface language as stored
+      // now: a panel asks for them right after the language changed, maybe
+      // before the listener above has taken it (PR #106 review).
+      'prompts.list': async () => {
+        await takeSettings();
+        return prompts.list();
+      },
       'prompts.add': (draft) => prompts.add(draft),
       'prompts.update': ({ id, patch }) => prompts.update(id, patch),
       'prompts.remove': ({ id }) => prompts.remove(id),
