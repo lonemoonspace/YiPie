@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   QUOTE_HIGHLIGHT,
   clearQuoteHighlight,
@@ -75,7 +75,21 @@ describe('locateQuote', () => {
 
     locateQuote(doc, '要找的这一句', fakeHighlights().api);
 
-    expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    expect(scroll).toHaveBeenCalled();
+  });
+
+  it('goes on to a place with footnote marks when the one without is hidden (#87)', () => {
+    const doc = pageWith('<nav>铁塔高330米</nav><p>铁塔<sup>[1]</sup>高330米。</p>');
+    // jsdom lays nothing out: say that nothing in the closed menu is drawn.
+    Range.prototype.getClientRects = function () {
+      const hidden = this.startContainer.parentElement?.closest('nav') != null;
+      return (hidden ? [] : [new DOMRect(0, 0, 100, 20)]) as unknown as DOMRectList;
+    };
+    onTestFinished(() => void Reflect.deleteProperty(Range.prototype, 'getClientRects'));
+    const { registry, api } = fakeHighlights();
+
+    expect(locateQuote(doc, '铁塔高330米', api)).toBe(true);
+    expect(registry.get(QUOTE_HIGHLIGHT)?.toString()).toBe('铁塔[1]高330米');
   });
 
   it('skips scripts, form fields and our own host', () => {

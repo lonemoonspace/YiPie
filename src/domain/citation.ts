@@ -7,11 +7,19 @@ import type { Locale } from '@/contract/rpc-wire';
  * finds the passage in the page.
  */
 
-/** Longest passage taken as a quote; anything longer stays plain text. */
+/**
+ * Longest passage taken as a quote; anything longer stays plain text. A part
+ * in brackets counts as one character.
+ */
 export const MAX_QUOTE_LENGTH = 500;
 
-/** `[[passage]]` on one line, without brackets inside. */
-export const CITATION = new RegExp(`\\[\\[([^\\[\\]\\n]{1,${MAX_QUOTE_LENGTH}})\\]\\]`);
+/**
+ * `[[passage]]` on one line. The passage may have short parts in brackets of
+ * its own, one level deep: footnote marks such as `[1]`, an editor's note (#87).
+ */
+export const CITATION = new RegExp(
+  String.raw`\[\[((?:[^\[\]\n]|\[[^\[\]\n]{0,40}\]){1,${MAX_QUOTE_LENGTH}})\]\]`,
+);
 
 const CITATIONS = new RegExp(CITATION.source, 'g');
 
@@ -42,13 +50,16 @@ const ELLIPSIS = /…+|\.{3,}|。{3,}/;
 /**
  * Where `quote` occurs in the text made of `chunks` (the text nodes of a
  * page, in order), at most `limit` places. Matching forgives what copying
- * changes: whitespace (including where an element boundary falls),
- * letter case, and full-width forms (NFKC). A quote whose middle the model
- * left out with an ellipsis matches from its first part to its last, in
- * order and close together.
+ * changes: whitespace (including where an element boundary falls), letter
+ * case, full-width forms (NFKC), and which quotation mark, dash or middle dot
+ * is written (`LOOKALIKES`). A quote whose middle the model left out with an
+ * ellipsis matches from its first part to its last, in order and close
+ * together. Quotation marks around the whole quote and footnote marks may be
+ * on one side only: such places come after those that have the quote as it is
+ * written.
  */
 export function findQuote(chunks: readonly string[], quote: string, limit = 20): QuoteMatch[] {
-  return matchQuote(normalizeChunks(chunks), quote, limit);
+  return searchIn(chunks)(quote, limit);
 }
 
 /** Every quote of the page in `answer`, trimmed, in order, each once. */
@@ -86,9 +97,9 @@ export interface CitationCheck {
 export function checkCitations(answer: string, text: string): CitationCheck | null {
   const quotes = quotesOf(answer);
   if (quotes.length === 0) return null;
-  const haystack = normalizeChunks([text]);
+  const search = searchIn([text]);
   const found = Object.create(null) as Record<string, boolean>;
-  for (const quote of quotes) found[quote] = matchQuote(haystack, quote, 1).length > 0;
+  for (const quote of quotes) found[quote] = search(quote, 1).length > 0;
   let total = 0;
   let matched = 0;
   for (const [, passage = ''] of answer.matchAll(CITATIONS)) {
@@ -169,10 +180,10 @@ const WRAPPED = /^(?:「([^]*)」|『([^]*)』|“([^]*)”|‘([^]*)’|"([^]*)
 
 /**
  * Shortest passage, in characters other than whitespace, worth matching
- * without its marks: a word or two would be found almost anywhere, and
- * marked as found or shown in the wrong place.
+ * without its quotation or footnote marks: a word or two would be found
+ * almost anywhere, and marked as found or shown in the wrong place.
  */
-const MIN_UNWRAPPED = 4;
+const MIN_BARE = 4;
 
 /** The passage inside the quotation marks a model wrapped it in, or null when it is not wrapped. */
 export function unwrapQuote(quote: string): string | null {
@@ -183,21 +194,62 @@ export function unwrapQuote(quote: string): string | null {
       .slice(1)
       .find((part) => part !== undefined)
       ?.trim() ?? '';
-  return [...inner.replace(/\s+/gu, '')].length < MIN_UNWRAPPED ? null : inner;
+  return [...inner.replace(/\s+/gu, '')].length < MIN_BARE ? null : inner;
 }
 
 /**
- * Where `quote` occurs. A passage the model wrapped in quotation marks
- * matches without them when the page does not have the marks itself.
+ * Footnote marks in normalized text: `[1]`, `[2-4]`, `[a]`, `[note1]`, `[注1]`.
+ * Four digits are a year or a document number, which belongs to the text.
  */
-function matchQuote(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
-  const matches = matchPassage(haystack, quote, limit);
-  if (matches.length > 0) return matches;
-  const inner = unwrapQuote(quote);
-  return inner === null ? matches : matchPassage(haystack, inner, limit);
+const FOOTNOTE_MARKS = /\[(?:\p{L}{0,4}\.?\d{1,3}(?:[-,、]\d{1,3})*|\p{L})\]/gu;
+
+/**
+ * Looks quotes up in the text made of `chunks`, normalized once for all of
+ * them. A quote is looked up as it is written, then without the quotation
+ * marks around it, then without footnote marks on either side: a model that
+ * copies a sentence of an encyclopedia often leaves them out (#87). Each step
+ * adds the places the ones before it lack, because the closest match may be in
+ * a part of the page that is not shown.
+ */
+function searchIn(chunks: readonly string[]): (quote: string, limit: number) => QuoteMatch[] {
+  const { text, point } = normalizeChunks(chunks);
+  const whole: Haystack = { text, origin: (index) => index };
+  /** Made for the first quote that needs it. */
+  let bare: Haystack | null = null;
+  return (quote, limit) => {
+    const inner = unwrapQuote(quote);
+    const passages = inner === null ? [quote] : [quote, inner];
+    const found: Span[] = [];
+    const look = (haystack: Haystack, passage: string) => {
+      found.push(...matchPassage(haystack, passage, limit - found.length, found));
+    };
+    for (const passage of passages) look(whole, passage);
+    if (found.length < limit) {
+      bare ??= withoutFootnotes(text);
+      for (const passage of passages) {
+        const words = normalize(passage).replace(FOOTNOTE_MARKS, '');
+        if ([...words].length >= MIN_BARE) look(bare, words);
+      }
+    }
+    return found.flatMap(({ start, end }) => {
+      const first = point(start);
+      const last = point(end - 1);
+      if (first === null || last === null) return [];
+      return {
+        start: { chunk: first.chunk, offset: first.offset },
+        end: { chunk: last.chunk, offset: last.offset + last.length },
+      };
+    });
+  };
 }
 
-function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMatch[] {
+/** At most `limit` places of `quote` that share no text with a `known` one. */
+function matchPassage(
+  haystack: Haystack,
+  quote: string,
+  limit: number,
+  known: readonly Span[],
+): Span[] {
   const parts = quote
     .split(ELLIPSIS)
     .map((part) => normalize(part))
@@ -214,7 +266,7 @@ function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMa
   const rest = parts.slice(1);
   const next = rest.map(() => -1);
 
-  const matches: QuoteMatch[] = [];
+  const matches: Span[] = [];
   let from = 0;
   search: while (matches.length < limit) {
     const start = haystack.text.indexOf(first, from);
@@ -236,26 +288,29 @@ function matchPassage(haystack: Haystack, quote: string, limit: number): QuoteMa
       }
       end = cursor;
     }
-    const startPoint = haystack.point(start);
-    const endPoint = haystack.point(end - 1);
-    if (startPoint === null || endPoint === null) continue;
-    matches.push({
-      start: { chunk: startPoint.chunk, offset: startPoint.offset },
-      end: { chunk: endPoint.chunk, offset: endPoint.offset + endPoint.length },
-    });
+    const span = { start: haystack.origin(start), end: haystack.origin(end - 1) + 1 };
+    if (known.some((other) => other.start < span.end && span.start < other.end)) continue;
+    matches.push(span);
   }
   return matches;
+}
+
+/** A stretch of the page's normalized text, up to just before `end`. */
+interface Span {
+  start: number;
+  end: number;
+}
+
+/** The normalized text a quote is looked up in: the page's, or part of it. */
+interface Haystack {
+  text: string;
+  /** Where the character at `index` is in the page's normalized text. */
+  origin(index: number): number;
 }
 
 interface MappedPoint extends TextPoint {
   /** Length of the source character this normalized one came from. */
   length: number;
-}
-
-interface Haystack {
-  text: string;
-  /** Where the normalized character at `index` came from. */
-  point(index: number): MappedPoint | null;
 }
 
 /**
@@ -264,7 +319,11 @@ interface Haystack {
  * every click of a quote, so only where each chunk starts is kept; a
  * character is traced back to its source only for the few places that match.
  */
-function normalizeChunks(chunks: readonly string[]): Haystack {
+function normalizeChunks(chunks: readonly string[]): {
+  text: string;
+  /** Where the normalized character at `index` came from. */
+  point: (index: number) => MappedPoint | null;
+} {
   const fold = createFolder();
   let text = '';
   /** Where each chunk starts in the normalized text. */
@@ -306,24 +365,18 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
     text,
     point(index) {
       if (index < 0 || index >= length) return null;
-      // The last chunk that starts at or before `index`: empty chunks start
-      // where the next one does, and are passed over.
-      let low = 0;
-      let high = starts.length - 1;
-      while (low < high) {
-        const middle = Math.ceil((low + high) / 2);
-        if ((starts[middle] ?? 0) <= index) low = middle;
-        else high = middle - 1;
-      }
-      const chunk = chunks[low] ?? '';
+      const holder = lastStart(starts, index);
+      const chunk = chunks[holder] ?? '';
       let { offset, at } =
-        cursor.chunk === low && cursor.at <= index ? cursor : { offset: 0, at: starts[low] ?? 0 };
+        cursor.chunk === holder && cursor.at <= index
+          ? cursor
+          : { offset: 0, at: starts[holder] ?? 0 };
       while (offset < chunk.length) {
         const char = charAt(chunk, offset);
         const next = at + fold(char).length;
         if (next > index) {
-          cursor = { chunk: low, offset, at };
-          return { chunk: low, offset, length: char.length };
+          cursor = { chunk: holder, offset, at };
+          return { chunk: holder, offset, length: char.length };
         }
         at = next;
         offset += char.length;
@@ -333,7 +386,48 @@ function normalizeChunks(chunks: readonly string[]): Haystack {
   };
 }
 
-/** Text as matching sees it: whitespace dropped, NFKC, lower case. */
+/** The page's normalized text without its footnote marks. */
+function withoutFootnotes(whole: string): Haystack {
+  let text = '';
+  /** Where each stretch between two marks starts: in this text, and in the whole one. */
+  const starts: number[] = [];
+  const origins: number[] = [];
+  let from = 0;
+  const keepUpTo = (end: number) => {
+    starts.push(text.length);
+    origins.push(from);
+    text += whole.slice(from, end);
+  };
+  for (const mark of whole.matchAll(FOOTNOTE_MARKS)) {
+    keepUpTo(mark.index);
+    from = mark.index + mark[0].length;
+  }
+  keepUpTo(whole.length);
+  return {
+    text,
+    origin(index) {
+      const stretch = lastStart(starts, index);
+      return index - (starts[stretch] ?? 0) + (origins[stretch] ?? 0);
+    },
+  };
+}
+
+/**
+ * The last of `starts`, which only grow, at or before `index`: an empty piece
+ * starts where the next one does, and is passed over.
+ */
+function lastStart(starts: readonly number[], index: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if ((starts[middle] ?? 0) <= index) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/** Text as matching sees it, character by character (`createFolder`). */
 function normalize(source: string): string {
   const fold = createFolder();
   let text = '';
@@ -345,17 +439,18 @@ function normalize(source: string): string {
   return text;
 }
 
-/** The code point of `text` at `offset`: one UTF-16 unit, or a surrogate pair. */
-/** An ASCII character the folding leaves as it is: not a space, not upper case. */
+/** An ASCII character the folding leaves as it is: not a space, not `"`, not upper case. */
 function keepsAscii(code: number): boolean {
   return (
     code < 0x80 &&
     code !== 0x20 &&
+    code !== 0x22 &&
     !(code >= 0x09 && code <= 0x0d) &&
     !(code >= 0x41 && code <= 0x5a)
   );
 }
 
+/** The code point of `text` at `offset`: one UTF-16 unit, or a surrogate pair. */
 function charAt(text: string, offset: number): string {
   const code = text.charCodeAt(offset);
   if (code >= 0xd800 && code <= 0xdbff && offset + 1 < text.length) {
@@ -366,8 +461,27 @@ function charAt(text: string, offset: number): string {
 }
 
 /**
- * One character as matching sees it. ASCII, most of any page, is folded by
- * hand (NFKC leaves it as it is); anything else once per distinct character.
+ * Characters a model often writes another way than the page does, though the
+ * words are the same: each kind counts as one character (#86). None but the
+ * invisible ones is dropped, since a minus sign or a range changes a number.
+ */
+const LOOKALIKES: readonly (readonly [RegExp, string])[] = [
+  // Quotation marks of any script, single or double, and what stands in for
+  // them: an accent, the modifier apostrophe, primes for feet and inches.
+  [/[\p{Quotation_Mark}\u00b4\u02bc\u2032\u2033]/u, "'"],
+  // The Japanese 〜 looks like ～; to Unicode it is a dash, which a reader would not take it for.
+  [/\u301c/u, '~'],
+  [/\p{Dash}/u, '-'],
+  // Bullets and the middle dots of East Asian text: • ‧ ∙ ⋅ ・ ･
+  [/[\u2022\u2027\u2219\u22c5\u30fb\uff65]/u, '·'],
+  // Never seen: soft hyphens, zero-width characters, variation selectors.
+  [/\p{Default_Ignorable_Code_Point}/u, ''],
+];
+
+/**
+ * One character as matching sees it: whitespace dropped, `LOOKALIKES`, NFKC,
+ * lower case. ASCII, most of any page, is folded by hand; anything else once
+ * per distinct character.
  */
 function createFolder(): (char: string) => string {
   const seen = new Map<string, string>();
@@ -375,11 +489,13 @@ function createFolder(): (char: string) => string {
     const code = char.charCodeAt(0);
     if (code < 0x80) {
       if (code === 0x20 || (code >= 0x09 && code <= 0x0d)) return '';
+      if (code === 0x22) return "'";
       return code >= 0x41 && code <= 0x5a ? String.fromCharCode(code + 0x20) : char;
     }
     let mapped = seen.get(char);
     if (mapped === undefined) {
-      mapped = char.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+      const alike = LOOKALIKES.find(([kind]) => kind.test(char));
+      mapped = alike?.[1] ?? char.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
       seen.set(char, mapped);
     }
     return mapped;

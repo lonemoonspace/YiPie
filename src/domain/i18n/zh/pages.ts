@@ -102,7 +102,7 @@ export const pages = {
   'model.apiKey': 'API Key',
   'model.apiKey.hint': '只保存在本机浏览器里；本地服务不需要时可留空',
   'model.model': '模型名',
-  'model.model.hint': '例如 gpt-4o-mini、deepseek-chat、qwen2.5:7b',
+  'model.model.hint': '例如 gpt-6-luna、deepseek-flash、qwen3:8b',
   'model.menuModels': '面板里可切换的模型（每行一个）',
   'model.menuModels.hint':
     '填了以后，面板顶部的模型菜单会按服务分组列出这些模型，在面板里就能切换；上面的模型名总会在里面。留空则菜单只列出这个配置的名称。',
@@ -327,6 +327,7 @@ export const pages = {
   'welcome.key.connect': '连接并列出模型',
   'welcome.key.connecting': '正在连接…',
   'welcome.key.listed': '连接成功：服务列出了 {count} 个模型，已为你选好一个。',
+  'welcome.key.listedChoose': '连接成功：服务列出了 {count} 个模型，请选一个。',
   'welcome.key.emptyList': '连接成功，但服务的模型列表是空的。请填写模型名。',
   'welcome.key.unsupported': '服务没有提供模型列表，已填入常用的模型名，可以改。',
   'welcome.key.model': '模型',
@@ -335,11 +336,11 @@ export const pages = {
   'welcome.key.saveAnyway': '仍然保存',
   'welcome.free.pick': '选择一个有免费额度的服务',
   'welcome.free.disclaimer':
-    '这份名单整理于 2026 年 11 月。免费额度由各服务商决定、随时可能调整，以服务商页面为准。总结时，网页内容会发给你选的服务。',
+    '这份名单整理于 2026 年 12 月。免费额度由各服务商决定、随时可能调整，以服务商页面为准。总结时，网页内容会发给你选的服务。',
   'welcome.free.note.zhipu': 'GLM Flash 系列模型免费调用，注册后即可创建 Key。',
   'welcome.free.note.siliconflow': '部分开源小模型免费调用（模型广场里标有「免费」）。',
   'welcome.free.note.openrouter': '名字以 :free 结尾的模型免费，每天有次数限制。海外服务。',
-  'welcome.free.note.groq': '有免费额度，按每分钟和每天的请求数限流。海外服务。',
+  'welcome.free.note.groq': '有免费额度，但每分钟只能用约 8,000 tokens，长网页可能超出。海外服务。',
   'welcome.free.note.gemini': 'Gemini Flash 系列有免费额度。海外服务，部分地区无法访问。',
   'welcome.local.intro':
     '点「检测」后，浏览器会请你允许一瞥访问本机的 Ollama（11434 端口）和 LM Studio（1234 端口）。不点就不会申请。',

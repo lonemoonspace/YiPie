@@ -54,7 +54,7 @@ function workerClients(): ClientsLike | undefined {
 /**
  * How long a closed tab is given to leave the worker's list of pages. In
  * Chromium 1243 it is gone before `tabs.onRemoved` arrives, but the extension
- * runs from Chrome 110, where the order is not known: a page still listed
+ * runs from Chrome 140, where the order is not known: a page still listed
  * would put the tidy-up off until the next event.
  */
 export const TAB_CLOSE_SETTLE_MS = 500;

@@ -12,7 +12,7 @@ const valid = {
   name: '__MSG_extName__',
   version: '0.0.0',
   default_locale: 'en',
-  minimum_chrome_version: '110',
+  minimum_chrome_version: '140',
   permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
   optional_host_permissions: ['https://*/*', 'http://*/*'],
   action: { default_title: '一瞥：总结此页' },

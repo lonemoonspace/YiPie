@@ -14,12 +14,13 @@ export default defineConfig({
     // it cannot follow the interface language in the settings.
     default_locale: 'en',
     name: '__MSG_extName__',
-    // The oldest browser with everything the extension relies on (appendix C):
-    // the panel's iframe is `credentialless` (110), the panel is recognized by
-    // `sender.documentId` (106), storage.local is closed to content scripts
-    // with `setAccessLevel` and the panel follows page changes through the
-    // Navigation API (102).
-    minimum_chrome_version: '110',
+    // The oldest browser with everything the extension relies on (appendix C).
+    // storage.local is closed to content scripts with `setAccessLevel`, which
+    // this area has only since 140 (the documented 102 is storage.session's);
+    // without it nothing runs, because the gate fails closed. The rest is
+    // older: the `credentialless` iframe (110), `sender.documentId` (106) and
+    // the Navigation API (102).
+    minimum_chrome_version: '140',
     description: '__MSG_extDescription__',
     permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
     // Granted per origin at runtime, when the user saves a model configuration.

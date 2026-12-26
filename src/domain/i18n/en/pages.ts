@@ -110,7 +110,7 @@ export const pages = {
   'model.apiKey.hint':
     'Kept only in this browser; leave it empty for a local service that needs none',
   'model.model': 'Model',
-  'model.model.hint': 'For example gpt-4o-mini, deepseek-chat, qwen2.5:7b',
+  'model.model.hint': 'For example gpt-6-luna, deepseek-flash, qwen3:8b',
   'model.menuModels': 'Models to switch between in the panel (one per line)',
   'model.menuModels.hint':
     "When filled, the panel's model menu lists these models grouped by service, so you can switch in the panel; the model name above is always included. Leave empty to list this configuration by its name only.",
@@ -353,6 +353,7 @@ export const pages = {
   'welcome.key.connect': 'Connect and list models',
   'welcome.key.connecting': 'Connecting…',
   'welcome.key.listed': 'Connected: the service lists {count} models, and one is picked for you.',
+  'welcome.key.listedChoose': 'Connected: the service lists {count} models. Choose one.',
   'welcome.key.emptyList': 'Connected, but the service lists no models. Type the model name.',
   'welcome.key.unsupported':
     'The service has no model list, so a common model name is filled in; you can change it.',
@@ -363,14 +364,15 @@ export const pages = {
   'welcome.key.saveAnyway': 'Save anyway',
   'welcome.free.pick': 'Pick a service with a free allowance',
   'welcome.free.disclaimer':
-    'This list was put together in November 2026. Each service sets its own free allowance and may change it at any time; its own pages have the final word. A summary sends the page to the service you picked.',
+    'This list was put together in December 2026. Each service sets its own free allowance and may change it at any time; its own pages have the final word. A summary sends the page to the service you picked.',
   'welcome.free.note.zhipu':
     'The GLM Flash models are free to call; create a key once you sign up.',
   'welcome.free.note.siliconflow':
     'Some small open models are free to call (marked free in its model list).',
   'welcome.free.note.openrouter':
     'Models whose names end in :free cost nothing, with a daily request limit.',
-  'welcome.free.note.groq': 'A free allowance, limited by requests per minute and per day.',
+  'welcome.free.note.groq':
+    'A free allowance of about 8,000 tokens a minute, which a long page may exceed.',
   'welcome.free.note.gemini':
     'The Gemini Flash models have a free allowance. Not available in every region.',
   'welcome.local.intro':

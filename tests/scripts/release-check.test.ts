@@ -7,7 +7,7 @@ const manifest = (version: string, extra: Record<string, unknown> = {}) =>
     name: '__MSG_extName__',
     version,
     default_locale: 'en',
-    minimum_chrome_version: '110',
+    minimum_chrome_version: '140',
     permissions: ['storage', 'activeTab', 'scripting', 'contextMenus'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     action: { default_title: '__MSG_extName__' },

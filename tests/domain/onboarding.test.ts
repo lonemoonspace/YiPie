@@ -17,7 +17,8 @@ describe('the first-run lists', () => {
         value: service.baseURL,
       });
       expect(service.keyURL, service.id).toMatch(/^https:\/\//);
-      expect(service.models.length, service.id).toBeGreaterThan(0);
+      expect(service.model, service.id).not.toBe('');
+      expect(service.families.length, service.id).toBeGreaterThan(0);
     }
     const ids = [...KEY_SERVICES, ...FREE_SERVICES].map((service) => service.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -31,38 +32,80 @@ describe('the first-run lists', () => {
 });
 
 describe('pickModel', () => {
-  const service = { models: ['glm-4-flash', 'glm-4-plus'] };
+  const paid = { families: ['gpt-*-luna', 'gpt-*-mini'] };
 
-  it('takes the first preferred model the service lists', () => {
-    expect(pickModel(['glm-4-plus', 'glm-4-flash', 'glm-4-air'], service)).toBe('glm-4-flash');
-    expect(pickModel(['glm-4-plus', 'glm-4-air'], service)).toBe('glm-4-plus');
+  it('takes the first family the service lists, whatever the order of the list', () => {
+    expect(pickModel(['gpt-6.3-astra', 'gpt-5.4-mini', 'gpt-6-luna'], paid)).toBe('gpt-6-luna');
+    expect(pickModel(['gpt-6.3-astra', 'gpt-5.4-mini'], paid)).toBe('gpt-5.4-mini');
   });
 
-  it('matches a preferred model behind a prefix the service adds', () => {
+  it('takes the newest version of a family, comparing numbers and not letters', () => {
+    expect(pickModel(['gpt-5.6-luna', 'gpt-6-luna', 'gpt-5.10-luna'], paid)).toBe('gpt-6-luna');
+    expect(pickModel(['gpt-5.9-luna', 'gpt-5.10-luna'], paid)).toBe('gpt-5.10-luna');
+    expect(pickModel(['kimi-k3', 'kimi-k3.1'], { families: ['kimi-k*'] })).toBe('kimi-k3.1');
+    // The version counts before the size.
+    const sized = { families: ['Qwen/Qwen*-*B'] };
+    expect(pickModel(['Qwen/Qwen3-32B', 'Qwen/Qwen3.8-9B', 'Qwen/Qwen3.8-27B'], sized)).toBe(
+      'Qwen/Qwen3.8-27B',
+    );
+  });
+
+  it('takes no variant of a family for another job, and no name that only looks like it', () => {
+    const list = ['gpt-6-luna-healthcare', 'gpt-6-luna-pro', 'gpt-4o-mini', 'my-gpt-6-luna'];
+    expect(pickModel(list, paid)).toBeNull();
+  });
+
+  it('matches a family behind a prefix the service adds, in any case', () => {
     expect(
-      pickModel(['models/gemini-2.0-flash', 'models/gemini-2.5-flash'], {
-        models: ['gemini-2.5-flash'],
+      pickModel(['models/gemini-3.5-flash-lite', 'models/gemini-3.8-flash'], {
+        families: ['gemini-*-flash'],
+        free: 'all',
       }),
-    ).toBe('models/gemini-2.5-flash');
+    ).toBe('models/gemini-3.8-flash');
+    expect(pickModel(['zai-org/GLM-5.3-Flash'], { families: ['glm-*-flash'] })).toBe(
+      'zai-org/GLM-5.3-Flash',
+    );
   });
 
-  it("otherwise takes the first chat model in the service's order, skipping embeddings, speech and images", () => {
+  it('leaves the choice to the user where a paid service lists no known family', () => {
+    expect(pickModel(['gpt-9-astra', 'gpt-9-nova'], paid)).toBeNull();
+  });
+
+  it('takes the first general chat model where every model is free', () => {
+    const free = { families: ['gone-*'], free: 'all' } as const;
+    expect(
+      pickModel(['whisper-large-v3', 'llama-prompt-guard-2', 'some-coder', 'some-chat'], free),
+    ).toBe('some-chat');
+  });
+
+  it('stays with the free models where only some are', () => {
+    const openrouter = { families: ['z-ai/glm-*:free'], free: 'some' } as const;
+    expect(pickModel(['z-ai/glm-5.3', 'a/x:free', 'z-ai/glm-5.3:free'], openrouter)).toBe(
+      'z-ai/glm-5.3:free',
+    );
+    expect(pickModel(['a/paid', 'a/decider:free', 'a/x:free'], openrouter)).toBe('a/x:free');
+    expect(pickModel(['a/paid'], openrouter)).toBeNull();
+    const zhipu = { families: ['glm-4.*-flash'], free: 'some' } as const;
+    expect(pickModel(['glm-5.3-flash', 'glm-4.7-flash', 'glm-4.7'], zhipu)).toBe('glm-4.7-flash');
+    expect(pickModel(['glm-5.3-flash', 'glm-4.7'], zhipu)).toBeNull();
+  });
+
+  it("tries the known families on an address of the user's own, then its first general model", () => {
+    expect(pickModel(['team/glm-5.3', 'team/glm-5.3-flash'], null)).toBe('team/glm-5.3-flash');
+    // Also those named under a free service only.
+    expect(pickModel(['gemini-2.5-flash', 'gemini-3.8-flash'], null)).toBe('gemini-3.8-flash');
     expect(
       pickModel(
-        ['text-embedding-3-small', 'whisper-1', 'dall-e-3', 'tts-1', 'some-chat-model'],
-        service,
+        ['text-embedding-3-small', 'whisper-1', 'dall-e-3', 'tts-1', 'codex', 'some-chat-model'],
+        null,
       ),
     ).toBe('some-chat-model');
-  });
-
-  it('picks among the free models of a free-only service', () => {
-    const openrouter = { models: ['missing:free'], freeOnly: true };
-    expect(pickModel(['a/paid', 'z/model:free', 'b/model:free'], openrouter)).toBe('z/model:free');
-    expect(pickModel(['a/paid'], openrouter)).toBeNull();
+    // A server with a single model for another job: still better than none.
+    expect(pickModel(['qwen3-coder'], null)).toBe('qwen3-coder');
   });
 
   it('is null for an empty list or one with no chat model', () => {
-    expect(pickModel([], service)).toBeNull();
+    expect(pickModel([], paid)).toBeNull();
     expect(pickModel(['bge-m3', 'text-embedding-v3'], null)).toBeNull();
   });
 });

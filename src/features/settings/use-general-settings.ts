@@ -30,43 +30,65 @@ export function useGeneralSettings(): GeneralSettingsState {
   // otherwise spring back until the background answers.
   const [pending, setPending] = useState<GeneralSettingsPatch | null>(null);
   // Changes made in quick succession are all shown until the newest is
-  // answered: an earlier answer must not take away a later change's value.
+  // answered, and only its answer counts: an earlier one that arrives late
+  // must not take away a later change's value, or what came of it (#74). The
+  // settings page disables its controls meanwhile and makes one at a time.
   const newest = useRef(0);
+  /** The read whose answer counts: the newest, null once that is here. */
+  const awaited = useRef<symbol | null>(null);
 
-  // Read again when another tab changes them (#30); only the newest read shows.
-  useEffect(() => {
-    let active = true;
-    let reads = 0;
-    const read = () => {
-      const current = ++reads;
-      const latest = () => active && current === reads;
-      callRpc('settings.get', {}).then(
-        (loaded) => latest() && setView(loaded),
-        (error: unknown) => latest() && setLoadError(messageOf(error)),
-      );
+  // One that succeeds takes back an earlier failure (#74).
+  const read = useCallback(() => {
+    const ticket = Symbol('read');
+    awaited.current = ticket;
+    /** Whether the answer just in is the one that counts. */
+    const counts = () => {
+      if (awaited.current !== ticket) return false;
+      awaited.current = null;
+      return true;
     };
+    callRpc('settings.get', {}).then(
+      (loaded) => {
+        if (!counts()) return;
+        setView(loaded);
+        setLoadError(null);
+      },
+      (error: unknown) => counts() && setLoadError(messageOf(error)),
+    );
+  }, []);
+
+  // Read again when another tab changes them (#30).
+  useEffect(() => {
     read();
     const stop = onStoredChange([GENERAL_SETTINGS_KEY], read);
     return () => {
-      active = false;
+      awaited.current = null;
       stop();
     };
-  }, []);
+  }, [read]);
 
-  const update = useCallback(async (patch: GeneralSettingsPatch) => {
-    const ticket = ++newest.current;
-    setSave({ kind: 'saving' });
-    setPending((shown) => ({ ...shown, ...patch }));
-    try {
-      const saved = await callRpc('settings.patch', patch);
-      setView(saved);
-      setSave({ kind: 'saved', quarantined: saved.quarantined });
-    } catch (error) {
-      setSave({ kind: 'failed', message: messageOf(error) });
-    } finally {
-      if (ticket === newest.current) setPending(null);
-    }
-  }, []);
+  const update = useCallback(
+    async (patch: GeneralSettingsPatch) => {
+      const ticket = ++newest.current;
+      const isNewest = () => ticket === newest.current;
+      setSave({ kind: 'saving' });
+      setPending((shown) => ({ ...shown, ...patch }));
+      try {
+        const saved = await callRpc('settings.patch', patch);
+        if (!isNewest()) return;
+        setView(saved);
+        setLoadError(null);
+        setSave({ kind: 'saved', quarantined: saved.quarantined });
+        // A read still on its way may bring what they were before the change.
+        if (awaited.current !== null) read();
+      } catch (error) {
+        if (isNewest()) setSave({ kind: 'failed', message: messageOf(error) });
+      } finally {
+        if (isNewest()) setPending(null);
+      }
+    },
+    [read],
+  );
 
   const shown = useMemo(
     () =>

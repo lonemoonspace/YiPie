@@ -50,6 +50,34 @@ describe('findQuote', () => {
     expect(covered(['A B'], 'a b')).toEqual(['A B']);
   });
 
+  it('forgives quotation marks, dashes and dots written another way (#86)', () => {
+    const news = '“It’s the ‘biggest’ deal of 2019–2024,” she said — twice.';
+    expect(covered([news], `"It's the 'biggest' deal of 2019-2024," she said - twice.`)).toEqual([
+      news,
+    ]);
+    // Single for double, as when a passage is nested in marks of its own.
+    expect(covered(['He said "no" twice.'], "said 'no' twice")).toEqual(['said "no" twice']);
+    expect(covered(['他说：“先看『总结』再说。”'], '他说：「先看“总结”再说。」')).toHaveLength(1);
+    expect(covered(['列奥纳多·达·芬奇的手稿'], '列奥纳多・达•芬奇')).toEqual(['列奥纳多·达·芬奇']);
+    expect(covered(['身高 5′6″，营业 9〜18 時'], `5'6"，营业 9～18 時`)).toHaveLength(1);
+  });
+
+  it('passes over characters nobody sees, and marks them with the passage (#86)', () => {
+    const page = '前文\u200b inter\u00adnational\ufeff trade\u200b 后文';
+    expect(covered([page], 'international trade')).toEqual(['inter\u00adnational\ufeff trade']);
+    expect(covered(['international trade'], 'inter\u00adnational\u200b trade')).toHaveLength(1);
+    // As text or as a colourful sign, the heart is the same one.
+    expect(covered(['我❤️网页'], '我❤网页')).toEqual(['我❤️网页']);
+    expect(findQuote(['\u200b\u200b'], '\u200b')).toEqual([]);
+  });
+
+  it('still tells a minus sign or a range from its absence (#86)', () => {
+    expect(covered(['气温 −5 度'], '气温 -5 度')).toEqual(['气温 −5 度']);
+    expect(findQuote(['气温 5 度'], '气温 −5 度')).toEqual([]);
+    expect(findQuote(['第 10–20 页'], '第 1020 页')).toEqual([]);
+    expect(findQuote(['约 〜5 度'], '约 -5 度')).toEqual([]);
+  });
+
   it('spans a passage whose middle the model left out, from the first part to the last', () => {
     const chunks = ['一瞥把当前网页交给模型服务，在浮动面板里给出总结。下一段。'];
     expect(covered(chunks, '一瞥把当前网页……给出总结')).toEqual([
@@ -115,9 +143,22 @@ describe('citations in model output', () => {
     expect(CITATION.exec('[[]]')).toBeNull();
   });
 
+  it('takes short parts in brackets as part of the passage (#87)', () => {
+    expect(CITATION.exec('见 [[铁塔建于 1889 年[1]，高 330 米]]。')?.[1]).toBe(
+      '铁塔建于 1889 年[1]，高 330 米',
+    );
+    // A passage that starts or ends with one.
+    expect(CITATION.exec('[[[图] 铁塔]]')?.[1]).toBe('[图] 铁塔');
+    expect(CITATION.exec('[[铁塔建于 1889 年[1][2]]]。')?.[1]).toBe('铁塔建于 1889 年[1][2]');
+    // One that never closes does not swallow the next one.
+    expect(quotesOf('要点 [[没写完 [1] 另见 [[第二处]]')).toEqual(['第二处']);
+    expect(CITATION.exec('矩阵 [[1, 2], [3, 4]]')).toBeNull();
+    expect(CITATION.exec(`[[甲[${'长'.repeat(41)}]乙]]`)).toBeNull();
+  });
+
   it('writes quotes as plain text for copying', () => {
-    expect(plainCitations('要点 [[ 原文 ]]，另见 [[第二处]]')).toBe(
-      '要点 「原文」，另见 「第二处」',
+    expect(plainCitations('要点 [[ 原文 ]]，另见 [[第二处[1]]]')).toBe(
+      '要点 「原文」，另见 「第二处[1]」',
     );
     expect(plainCitations('Point [[ a quote ]].', 'en')).toBe('Point “a quote”.');
   });
@@ -183,6 +224,68 @@ describe('checkCitations', () => {
   });
 });
 
+describe('footnote marks in the page or the quote (#87)', () => {
+  // As an encyclopedia lays them out: the brackets and the number apart.
+  const chunks = ['铁塔建于 1889 年', '[', '1', ']', '[', '注 2', ']', '，高 330 米', '[a]', '。'];
+
+  it('match when both sides have them', () => {
+    expect(covered(chunks, '建于1889年[1][注 2]，高330米')).toEqual([
+      '建于 1889 年[1][注 2]，高 330 米',
+    ]);
+  });
+
+  it('are passed over when the model left them out, and marked with the passage', () => {
+    expect(covered(chunks, '建于1889年，高330米。')).toEqual([
+      '建于 1889 年[1][注 2]，高 330 米[a]。',
+    ]);
+    // The match ends before a mark that follows it.
+    expect(covered(chunks, '1889年，高330米')).toEqual(['1889 年[1][注 2]，高 330 米']);
+    expect(covered(chunks, '「铁塔建于1889年，高330米」')).toEqual([
+      '铁塔建于 1889 年[1][注 2]，高 330 米',
+    ]);
+    expect(covered(['One [note 1] two [2–4] three [5, 6] four.'], 'one two three four')).toEqual([
+      'One [note 1] two [2–4] three [5, 6] four',
+    ]);
+  });
+
+  it('are passed over when only the quote has them', () => {
+    expect(covered(['铁塔建于 1889 年，高 330 米。'], '铁塔建于1889年[1]，高330米')).toEqual([
+      '铁塔建于 1889 年，高 330 米',
+    ]);
+  });
+
+  it('are found at every place, each mapped back to its own text', () => {
+    const twice = ['甲[1]乙丙丁。', '又说甲乙[2]丙丁。'];
+    expect(covered(twice, '甲乙丙丁')).toEqual(['甲[1]乙丙丁', '甲乙[2]丙丁']);
+  });
+
+  it('are found next to places without any, those as written first and each once', () => {
+    const mixed = ['先说甲[1]乙丙丁。又说甲乙丙丁。再说甲乙丙丁[2]。'];
+    expect(covered(mixed, '甲乙丙丁')).toEqual(['甲乙丙丁', '甲乙丙丁', '甲[1]乙丙丁']);
+    expect(covered(mixed, '甲[1]乙丙丁')).toEqual(['甲[1]乙丙丁', '甲乙丙丁', '甲乙丙丁']);
+    expect(findQuote(mixed, '甲乙丙丁', 2)).toHaveLength(2);
+  });
+
+  it('are not years, document numbers or words', () => {
+    expect(findQuote(['国发[2023]15号文件'], '国发15号文件')).toEqual([]);
+    expect(findQuote(['He [Trump] said so.'], 'He said so.')).toEqual([]);
+  });
+
+  it('leave too little to tell a short quote by', () => {
+    expect(findQuote(['x 是未知数'], 'x[1]')).toEqual([]);
+  });
+
+  it('count as found when an answer is checked', () => {
+    const page = '铁塔建于 1889 年[1]，高 330 米[2]。';
+    expect(
+      checkCitations(
+        '高 [[1889年，高330米]]，早 [[铁塔建于 1889 年[1]]]，编 [[高 300 米[2]]]',
+        page,
+      ),
+    ).toMatchObject({ total: 3, matched: 2 });
+  });
+});
+
 describe('quotes wrapped in quotation marks', () => {
   it('match without the marks when the page lacks them', () => {
     const text = '一瞥把当前网页交给模型服务。';
@@ -197,6 +300,11 @@ describe('quotes wrapped in quotation marks', () => {
 
   it('match with the marks when the page has them', () => {
     expect(covered(['他说「好」。'], '「好」')).toEqual(['「好」']);
+    // Then without them, where that is another place.
+    expect(covered(['交给模型服务，即「交给模型服务」。'], '「交给模型服务」')).toEqual([
+      '「交给模型服务」',
+      '交给模型服务',
+    ]);
   });
 
   it('leave book-title marks and lone marks alone', () => {

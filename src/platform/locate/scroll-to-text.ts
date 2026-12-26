@@ -1,4 +1,5 @@
 import { findQuote } from '@/domain/citation';
+import { scrollRangeIntoView } from './scroll-into-view';
 
 /** Name of the highlight; the style comes from the background (`QUOTE_HIGHLIGHT_CSS`). */
 export const QUOTE_HIGHLIGHT = 'yipie-quote';
@@ -54,7 +55,7 @@ export function locateQuote(
     if (together) range.setEnd(last, end.offset);
     else range.setEnd(first, first.length);
     if (!isShown(range)) continue;
-    first.parentElement?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    scrollRangeIntoView(range);
     // The style is in the page's document; a frame's own document has none.
     if (first.ownerDocument === doc) api?.highlights.set(QUOTE_HIGHLIGHT, api.create(range));
     return true;

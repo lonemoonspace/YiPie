@@ -12,7 +12,7 @@ import { saveFirstModel } from './save-model';
 type Listing =
   | { kind: 'idle' }
   | { kind: 'fetching' }
-  | { kind: 'listed'; models: string[] }
+  | { kind: 'listed'; models: string[]; picked: boolean }
   | { kind: 'unsupported' }
   | { kind: 'failed'; error: LlmError; origin: string };
 
@@ -106,13 +106,18 @@ export function KeySetup({ services, free = false, note, onDone }: KeySetupProps
       switch (outcome.kind) {
         case 'listed': {
           // Shown in alphabetical order; picked in the service's own.
-          setListing({ kind: 'listed', models: modelOptions(outcome.models) });
-          setModel(pickModel(outcome.models, service) ?? '');
+          const pick = pickModel(outcome.models, service);
+          setListing({
+            kind: 'listed',
+            models: modelOptions(outcome.models),
+            picked: pick !== null,
+          });
+          setModel(pick ?? '');
           return;
         }
         case 'unsupported':
           setListing({ kind: 'unsupported' });
-          setModel(service?.models[0] ?? '');
+          setModel(service?.model ?? '');
           return;
         case 'error':
           setListing({
@@ -321,9 +326,10 @@ function describeListing(listing: Listing): string {
     case 'fetching':
       return '';
     case 'listed':
-      return listing.models.length === 0
-        ? t('welcome.key.emptyList')
-        : t('welcome.key.listed', { count: listing.models.length });
+      if (listing.models.length === 0) return t('welcome.key.emptyList');
+      return t(listing.picked ? 'welcome.key.listed' : 'welcome.key.listedChoose', {
+        count: listing.models.length,
+      });
     case 'unsupported':
       return t('welcome.key.unsupported');
     case 'failed':
