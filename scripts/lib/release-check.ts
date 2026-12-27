@@ -1,14 +1,16 @@
 import {
+  checkIcons,
   checkLocales,
   checkManifest,
   findTestHooks,
+  pngSize,
   type LocaleMessages,
 } from './manifest-policy.ts';
 
 /** A file of the release package or of the build folder, by its path inside it. */
 export interface PackageFile {
   path: string;
-  text: string;
+  bytes: Uint8Array;
 }
 
 export interface ReleaseInput {
@@ -44,7 +46,7 @@ export function checkRelease({ version, zip, build }: ReleaseInput): string[] {
       return null;
     }
     try {
-      return JSON.parse(file.text) as Record<string, unknown>;
+      return JSON.parse(textOf(file)) as Record<string, unknown>;
     } catch {
       problems.push(`${where} 的 manifest.json 不是有效的 JSON`);
       return null;
@@ -64,29 +66,41 @@ export function checkRelease({ version, zip, build }: ReleaseInput): string[] {
     );
   }
 
+  const inZip = new Map(zip.map((file) => [file.path, file.bytes]));
   if (zipped !== null) {
-    problems.push(...checkManifest(zipped).map((problem) => `zip：${problem}`));
-    problems.push(...checkLocales(zipped, localesIn(zip)).map((problem) => `zip：${problem}`));
+    const iconSize = (path: string) => pngSize(inZip.get(path) ?? new Uint8Array());
+    problems.push(
+      ...[
+        ...checkManifest(zipped),
+        ...checkLocales(zipped, localesIn(zip)),
+        ...checkIcons(zipped, iconSize),
+      ].map((problem) => `zip：${problem}`),
+    );
   }
 
   for (const file of zip) {
     for (const [pattern, what] of FORBIDDEN_FILES) {
       if (pattern.test(file.path)) problems.push(`zip 里有${what}：${file.path}`);
     }
-    if (/\.(js|css)$/.test(file.path) && /[#@] sourceMappingURL=/.test(file.text)) {
+    if (/\.(js|css)$/.test(file.path) && /[#@] sourceMappingURL=/.test(textOf(file))) {
       problems.push(`zip 里 ${file.path} 引用了 source map`);
     }
   }
-  const scripts = zip.filter((file) => file.path.endsWith('.js'));
+  const scripts = zip
+    .filter((file) => file.path.endsWith('.js'))
+    .map((file) => ({ path: file.path, text: textOf(file) }));
   for (const path of findTestHooks(scripts))
     problems.push(`zip 里 ${path} 含有 E2E 构建专用的触发入口`);
 
-  // The zip must be exactly the folder that was checked and tested.
-  const inZip = new Map(zip.map((file) => [file.path, file.text]));
-  const inBuild = new Map(build.map((file) => [file.path, file.text]));
-  for (const [path, text] of inBuild) {
-    if (!inZip.has(path)) problems.push(`zip 里缺少 ${path}`);
-    else if (inZip.get(path) !== text) problems.push(`zip 里的 ${path} 与 .output/chrome-mv3 不同`);
+  // The zip must be exactly the folder that was checked and tested. Compared
+  // as bytes: read as UTF-8, different images can come out as the same text.
+  const inBuild = new Map(build.map((file) => [file.path, file.bytes]));
+  for (const [path, bytes] of inBuild) {
+    const packed = inZip.get(path);
+    if (packed === undefined) problems.push(`zip 里缺少 ${path}`);
+    else if (Buffer.compare(packed, bytes) !== 0) {
+      problems.push(`zip 里的 ${path} 与 .output/chrome-mv3 不同`);
+    }
   }
   for (const path of inZip.keys()) {
     if (!inBuild.has(path)) problems.push(`zip 里多出 ${path}（不在 .output/chrome-mv3 里）`);
@@ -95,13 +109,17 @@ export function checkRelease({ version, zip, build }: ReleaseInput): string[] {
   return problems;
 }
 
+function textOf(file: PackageFile): string {
+  return Buffer.from(file.bytes).toString('utf8');
+}
+
 function localesIn(files: PackageFile[]): LocaleMessages {
   const locales: LocaleMessages = {};
   for (const file of files) {
     const match = /^_locales\/([^/]+)\/messages\.json$/.exec(file.path);
     if (match?.[1] === undefined) continue;
     try {
-      locales[match[1]] = JSON.parse(file.text) as Record<string, unknown>;
+      locales[match[1]] = JSON.parse(textOf(file)) as Record<string, unknown>;
     } catch {
       locales[match[1]] = {};
     }
