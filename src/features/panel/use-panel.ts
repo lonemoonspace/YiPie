@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useState } from 'react';
 import { GENERAL_SETTINGS_KEY } from '@/contract/general-settings';
 import { MODEL_CONFIGS_KEY } from '@/contract/model-config';
+import { PROMPT_CONFIGS_KEY } from '@/contract/prompt-config';
 import { PANEL_ATTACH_FAILED, type Locale } from '@/contract/rpc-wire';
+import { SELECTION_KEY } from '@/contract/selection';
 import { locale as currentLocale } from '@/domain/i18n';
 import { applyLocale } from '@/features/i18n/locale';
 import { applyFontSize, applyTheme } from '@/features/theme/apply-theme';
@@ -12,7 +14,10 @@ import { answerLanguageName } from './answer-language';
 import { createConversation, type Conversation } from './conversation';
 import { INITIAL_PANEL_STATE, reducePanel, type PanelState } from './state';
 
-export interface PanelControls extends Omit<Conversation, 'open' | 'dispose' | 'modelsChanged'> {
+export interface PanelControls extends Omit<
+  Conversation,
+  'open' | 'dispose' | 'menusChanged' | 'modelsChanged'
+> {
   state: PanelState;
   /** The interface language, for what renders once and keeps its words (finished turns). */
   locale: Locale;
@@ -75,6 +80,7 @@ export function usePanel(): PanelControls {
   useEffect(() => {
     let active = true;
     let unwatch = () => {};
+    let shown: Locale | null = null;
     // Theme, reading size and language follow the settings, also when they
     // change while the panel is open.
     const appearance = () => {
@@ -85,6 +91,11 @@ export function usePanel(): PanelControls {
           applyFontSize(fontSize);
           applyLocale(next);
           setLocaleState(next);
+          // Built-in prompts not stored yet are named in the interface
+          // language (#73); the background reads it again when asked for
+          // the prompts.
+          if (shown !== null && next !== shown) conversation.menusChanged();
+          shown = next;
         },
         () => undefined,
       );
@@ -98,9 +109,16 @@ export function usePanel(): PanelControls {
         // A model set up elsewhere (the first-run page) while the panel says
         // there is none: the panel goes ahead on its own.
         const unwatchModels = onStoredChange([MODEL_CONFIGS_KEY], conversation.modelsChanged);
+        // The defaults and the prompts changed in the settings page or
+        // another panel: the menus show them (#73).
+        const unwatchMenus = onStoredChange(
+          [SELECTION_KEY, PROMPT_CONFIGS_KEY],
+          conversation.menusChanged,
+        );
         unwatch = () => {
           unwatchSettings();
           unwatchModels();
+          unwatchMenus();
         };
         void conversation.open(mode);
       },

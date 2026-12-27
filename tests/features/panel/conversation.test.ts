@@ -610,6 +610,249 @@ describe('conversation: a model set up while the panel waits for one (§4.8)', (
   });
 });
 
+describe('conversation: defaults changed elsewhere (#73)', () => {
+  const m2 = { ...config, id: 'm2', name: '备用' };
+
+  it('shows the defaults picked elsewhere while it waits, and sends nothing', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    await h.conversation.open();
+    await settle();
+    expect(h.state()).toMatchObject({ phase: 'ready', modelId: 'm1', promptId: 'p1' });
+
+    // The settings page, or another panel, makes other entries the defaults.
+    stored.config = m2;
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'ready', modelId: 'm2', promptId: 'p2' });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('shows prompts renamed elsewhere after a summary, and keeps the answer', async () => {
+    const stored: Partial<RunSetup> = {};
+    const h = harness({ scripts: [answer('总结')], setup: stored });
+    await h.conversation.open();
+    await settle();
+
+    // The built-in prompts in another interface language.
+    const renamed = [
+      { id: 'p1', name: 'Page summary' },
+      { id: 'p2', name: 'Quick read' },
+    ];
+    stored.prompts = renamed;
+    h.conversation.menusChanged();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'done', promptId: 'p1', prompts: renamed });
+    expect(h.state().turns.map((turn) => turn.text)).toEqual(['总结']);
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('also shows models changed elsewhere', async () => {
+    const stored: Partial<RunSetup> = {};
+    const h = harness({ scripts: [answer('总结')], setup: stored });
+    await h.conversation.open();
+    await settle();
+
+    const renamed = [{ id: 'm1', name: '主力（新）', model: 'm1-model', models: ['m1-model'] }];
+    stored.choices = renamed;
+    h.conversation.modelsChanged();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'done', modelId: 'm1', models: renamed });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('keeps showing what the request in flight uses, and catches up once it ends', async () => {
+    const stored: Partial<RunSetup> = {};
+    const h = harness({ scripts: [{ texts: ['半截'], hang: true }], setup: stored });
+    await h.conversation.open();
+    await settle();
+    expect(h.state().phase).toBe('streaming');
+
+    stored.config = m2;
+    h.conversation.menusChanged();
+    await settle();
+    expect(h.state().modelId).toBe('m1');
+
+    h.conversation.stop();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'stopped', modelId: 'm2' });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('keeps showing a pick on its way, then what is stored once it is', async () => {
+    let storeModel: () => void = () => {};
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({
+      setup: stored,
+      choose: () => new Promise((resolve) => (storeModel = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    // Another panel picks a prompt meanwhile.
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    await settle();
+    expect(h.state()).toMatchObject({ modelId: 'm2', promptId: 'p1' });
+
+    stored.config = m2;
+    storeModel();
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'ready', modelId: 'm2', promptId: 'p2' });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('puts the model menu back once a prompt pick a stale model pick waited for is stored (#57)', async () => {
+    let refuse: (error: Error) => void = () => {};
+    let storePrompt: () => void = () => {};
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({
+      setup: stored,
+      choose: () => new Promise((_, reject) => (refuse = reject)),
+      choosePrompt: () => new Promise((resolve) => (storePrompt = () => resolve({}))),
+    });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    h.conversation.stop();
+    h.conversation.switchPrompt('p2');
+    await settle();
+    refuse(new Error('read-only'));
+    await settle();
+
+    stored.promptId = 'p2';
+    storePrompt();
+    await settle();
+
+    // The model pick was not stored: the menu says what the next request uses.
+    expect(h.state()).toMatchObject({ modelId: 'm1', promptId: 'p2', problem: null });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('shows nothing once the panel has gone away', async () => {
+    const stored: Partial<RunSetup> = {};
+    const h = harness({ scripts: [{ texts: ['半截'], hang: true }], setup: stored });
+    await h.conversation.open();
+    await settle();
+
+    stored.config = m2;
+    h.conversation.menusChanged();
+    await settle();
+    const before = h.events.length;
+    h.conversation.dispose();
+    await settle();
+
+    expect(h.events.slice(before).map((event) => event.type)).not.toContain('models');
+  });
+
+  it('reads the menus again when a pick made meanwhile set the read aside (PR #106 review)', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({
+      setup: stored,
+      choose: (pick) => {
+        stored.config = { ...config, id: pick.id };
+        return Promise.resolve({});
+      },
+    });
+    await h.conversation.open();
+    await settle();
+
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+
+    expect(h.state()).toMatchObject({ phase: 'ready', modelId: 'm2', promptId: 'p2' });
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it('shows only the newest read of the menus, whatever order they come back in', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    const held: (() => void)[] = [];
+    let hold = false;
+    const conversation = createConversation({
+      ...h.deps,
+      setup: () => {
+        // What is stored when the read is made, answered when the test says.
+        const read = h.deps.setup();
+        if (!hold) return read;
+        return new Promise((resolve) => held.push(() => resolve(read)));
+      },
+    });
+    await conversation.open();
+    await settle();
+
+    hold = true;
+    stored.promptId = 'p2';
+    conversation.menusChanged();
+    stored.promptId = 'p1';
+    conversation.menusChanged();
+    held[1]?.();
+    await settle();
+    held[0]?.();
+    await settle();
+
+    expect(h.state().promptId).toBe('p1');
+  });
+
+  it('reads the menus again later when a read fails', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    let fail = false;
+    const conversation = createConversation({
+      ...h.deps,
+      setup: () => (fail ? Promise.reject(new Error('background gone')) : h.deps.setup()),
+    });
+    await conversation.open();
+    await settle();
+
+    fail = true;
+    stored.config = m2;
+    conversation.menusChanged();
+    await settle();
+    expect(h.state().modelId).toBe('m1');
+
+    // The next time nothing is on its way, here after a prompt pick.
+    fail = false;
+    stored.promptId = 'p2';
+    conversation.switchPrompt('p2');
+    await settle();
+
+    expect(h.state()).toMatchObject({ modelId: 'm2', promptId: 'p2', problem: null });
+  });
+
+  it('shows nothing for a change told after the panel has gone away, and follows again once opened again', async () => {
+    const stored: Partial<RunSetup> = { autoSummarize: false };
+    const h = harness({ setup: stored });
+    await h.conversation.open();
+    await settle();
+
+    h.conversation.dispose();
+    stored.promptId = 'p2';
+    h.conversation.menusChanged();
+    h.conversation.modelsChanged();
+    await settle();
+    expect(h.state().promptId).toBe('p1');
+
+    // React's strict mode runs the panel's effect twice on one conversation.
+    await h.conversation.open();
+    await settle();
+    stored.config = m2;
+    h.conversation.menusChanged();
+    await settle();
+    expect(h.state()).toMatchObject({ modelId: 'm2', promptId: 'p2' });
+  });
+});
+
 describe('conversation: checking quotes against the page (§4.6)', () => {
   const article: PageContext = { ...page, text: '一瞥在页面里打开一个浮动面板，回答流式显示。' };
 

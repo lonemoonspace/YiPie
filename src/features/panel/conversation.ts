@@ -126,8 +126,16 @@ export interface Conversation {
   /** Makes `id` the default prompt, then starts over with a new summary that uses it. */
   switchPrompt: (id: string) => void;
   /**
+   * What the menus show changed in storage (a default, the prompt list, the
+   * interface language), from this panel or from anywhere else. With nothing
+   * on its way the menus show it now; a request or a pick keeps them saying
+   * what it uses, and they catch up once it ends. Never starts a request (#73).
+   */
+  menusChanged: () => void;
+  /**
    * The model configurations changed. A run that stopped because there was
-   * no model runs again; anything else goes on as it is (§4.8).
+   * no model runs again; otherwise the menus show the change, as with
+   * `menusChanged` (§4.8, #73).
    */
   modelsChanged: () => void;
   /**
@@ -197,6 +205,16 @@ export function createConversation(deps: ConversationDeps): Conversation {
   let failedPick: (() => void) | null = null;
   /** The latest run found no model: one set up now lets it run (`modelsChanged`). */
   let noModel = false;
+  /**
+   * The menus may not show what is stored: it changed while something on
+   * its way kept them as they were, or a read of it has not been shown yet
+   * (#73). Cleared only once a read is shown.
+   */
+  let menusBehind = false;
+  /** Counts reads of the menus: only the newest one is shown (PR #106 review). */
+  let menusRead = 0;
+  /** Set by `dispose`, cleared by `open`: the menus are not read in between. */
+  let gone = false;
 
   /** Fills both menus from what the settings say now. */
   const menus = (setup: RunSetup) => {
@@ -282,7 +300,12 @@ export function createConversation(deps: ConversationDeps): Conversation {
     persist();
   }
 
-  async function start(question: string | null, options: { cut?: boolean } = {}) {
+  /** Runs a turn; once it ends, the menus catch up with what changed meanwhile (#73). */
+  function start(question: string | null, options: { cut?: boolean } = {}): Promise<void> {
+    return runTurn(question, options).finally(catchUp);
+  }
+
+  async function runTurn(question: string | null, options: { cut?: boolean }) {
     action += 1;
     waiting = false;
     failedPick = null;
@@ -509,13 +532,38 @@ export function createConversation(deps: ConversationDeps): Conversation {
    * picking the same entry again is a change (#27).
    */
   const showStored = () => {
+    menusBehind = true;
     const at = action;
+    const read = ++menusRead;
     deps.setup().then(
       (setup) => {
-        if (at === action) menus(setup);
+        // A newer read is on its way, or the panel went away.
+        if (read !== menusRead || gone) return;
+        // Something started meanwhile: it shows the menus itself, or they
+        // are read again once it ends (PR #106 review).
+        if (at !== action) {
+          catchUp();
+          return;
+        }
+        menusBehind = false;
+        menus(setup);
       },
+      // Read again the next time nothing is on its way.
       () => undefined,
     );
+  };
+  /**
+   * Once nothing is on its way, the menus show the stored defaults again: a
+   * request keeps them saying what it uses, and a pick shows itself until it
+   * is stored (#73).
+   */
+  const catchUp = () => {
+    if (gone || !menusBehind || run !== null || modelPicking || promptPicking) return;
+    showStored();
+  };
+  const menusChanged = () => {
+    menusBehind = true;
+    catchUp();
   };
   const pickFailed = (error: unknown, again: () => void, made: PickMade) => {
     // The user did something else after this pick (stopped, asked, picked
@@ -524,11 +572,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
     if (picked !== action || made.at < pickedSince) {
       // A newer pick from the other menu may have been waiting for this one.
       follow();
-      // Unless something on its way reads the settings again, the menu
-      // still shows this pick.
-      if (made.life === generation && run === null && !modelPicking && !promptPicking) {
-        showStored();
-      }
+      // The menu still shows this pick: it shows what is stored once nothing
+      // else on its way does.
+      if (made.life === generation) menusChanged();
       return;
     }
     // The other menu's pick, if still on its way, starts nothing after this.
@@ -555,6 +601,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     chosen: () => {
       modelPicking = false;
       follow();
+      catchUp();
     },
     failed: (error) => {
       modelPicking = false;
@@ -568,6 +615,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
     settled: () => {
       promptPicking = false;
       follow();
+      catchUp();
     },
     failed: (error) => {
       promptPicking = false;
@@ -593,6 +641,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
   return {
     async open(opening = 'page') {
+      gone = false;
       const opened = ++action;
       const current = () => opened === action;
       mode = opening;
@@ -696,12 +745,17 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
     switchPrompt,
 
+    menusChanged,
+
     modelsChanged() {
       if (noModel && run === null) retry();
+      else menusChanged();
     },
 
     dispose() {
       noModel = false;
+      menusBehind = false;
+      gone = true;
       action += 1;
       generation += 1;
       failedPick = null;
