@@ -47,6 +47,13 @@ function readHost(page: Page): Promise<HostInfo | null> {
   });
 }
 
+/** Playwright hears that a frame is gone a moment after the page has removed it. */
+async function expectNoPanelFrame(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.frames().some((frame) => frame.url().includes('/panel.html')))
+    .toBe(false);
+}
+
 /** The document the background accepted as this tab's panel, if any. */
 async function attachedDocument(serviceWorker: Worker, tabId: number): Promise<string | null> {
   return serviceWorker.evaluate(async (id) => {
@@ -201,11 +208,13 @@ test('a page cannot embed the panel itself', async ({
   const page = await context.newPage();
   await page.goto(`${server.origin}/embed.html?ext=${extensionId}`);
 
-  // Only the per-session dynamic URL is web-accessible; the static one fails.
-  await expect
-    .poll(() => page.frames().map((frame) => frame.url()))
-    .toContain('chrome-error://chromewebdata/');
-  expect(page.frames().some((frame) => frame.url().includes('/panel.html'))).toBe(false);
+  // Only the per-session dynamic URL is web-accessible, so the static one
+  // fails. The browser is done with it once the frame says so: an error page
+  // loads too, and what it gives as its URL depends on the version.
+  await expect(page.locator('#forged')).toHaveAttribute('data-loaded', 'yes');
+  const embedded = page.frames().filter((frame) => frame !== page.mainFrame());
+  expect(embedded).toHaveLength(1);
+  expect(embedded[0]?.url()).not.toContain('chrome-extension://');
   expect(await attachedDocument(serviceWorker, await tabIdOf(serviceWorker, page))).toBeNull();
 });
 
@@ -381,7 +390,7 @@ test('closing the panel removes it, and the next trigger brings a new one', asyn
   await page.mouse.click(viewport.width - host.right - 19, host.top + 17);
 
   await expect.poll(() => readHost(page)).toBeNull();
-  expect(page.frames().some((frame) => frame.url().includes('/panel.html'))).toBe(false);
+  await expectNoPanelFrame(page);
 
   await openPanel(page);
   await expectAttached(await panelFrame(page));
