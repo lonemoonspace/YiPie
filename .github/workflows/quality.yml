@@ -1,8 +1,15 @@
-# The full gate, run on every push and pull request (docs/development-plan.md §2.2, §5).
+# The full gate (docs/development-plan.md §2.2, §5), run on every pull request
+# and again on main after a merge: release.yml asks for that second run.
+#
+# Actions are pinned to commits, because a tag can be moved to other code.
+# Dependabot proposes the updates (.github/dependabot.yml).
 name: quality
 
 on:
+  # A branch is checked through its pull request; listening to its pushes too
+  # would run everything twice.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -14,13 +21,15 @@ concurrency:
 
 jobs:
   quality:
-    # Playwright 1.56 cannot install Chromium on ubuntu-latest (now 26.04); pin until Playwright supports it.
+    # The same image as the E2E job below.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
@@ -28,11 +37,21 @@ jobs:
       - name: Install
         run: npm ci
 
+      # Fails on a known hole in what the extension ships. The tools that
+      # build it are only reported, on the run's page: what is left there and
+      # why is in docs/dependency-audit.md.
+      - name: Audit the dependencies
+        run: |
+          { echo '### npm audit, build tools included'; echo '```'; npm audit || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          npm audit --omit=dev
+
       - name: Gate (compile + test + lint + format)
         run: npm run gate
 
-      - name: Build
-        run: npm run build
+      # `wxt zip` builds, then packs that build. So every check below looks at
+      # the files that would be released (plan §4.7, steps 5 and 6).
+      - name: Build and pack
+        run: npm run zip
 
       - name: Manifest matches appendix C
         run: npm run check:manifest
@@ -40,42 +59,87 @@ jobs:
       - name: Bundle within budget
         run: npm run check:bundle
 
-      # The release package, checked as a release would be (plan §4.7, step
-      # 6): `wxt zip` builds again, so the folder uploaded below is the one
-      # inside the zip.
       - name: Release package
-        run: npm run zip && npm run verify:release
+        run: npm run verify:release
 
-      # The E2E build adds host access to 127.0.0.1 and a trigger hook; the
-      # checks above ran on the production build, which must have neither.
-      - name: Build for E2E
-        run: npm run build:e2e
-
-      # Installs the Chromium build that the pinned @playwright/test expects.
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: End-to-end tests
-        run: npm run test:e2e
-
-      # The production build as a test package, kept only when every check
-      # above passed: download it from the run's page, unzip it, and load the
-      # folder in chrome://extensions ("Load unpacked"). The E2E build went to
-      # its own folder and is not in it.
+      # The production build as a test package: download it from the run's
+      # page, unzip it, and load the folder in chrome://extensions ("Load
+      # unpacked"). The E2E tests run beside this job, so trust the package
+      # once the whole run is green. Named after the commit that was pushed;
+      # in a pull request, github.sha is a merge commit nobody has seen.
       - name: Upload the test package
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: yipie-chrome-${{ github.sha }}
+          name: yipie-chrome-${{ github.event.pull_request.head.sha || github.sha }}
           path: .output/chrome-mv3/
           # The build sits under .output, which the action skips by default.
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
+  # Both ends of what we support: the oldest version the manifest accepts
+  # (minimum_chrome_version; tests/scripts/workflows.test.ts compares the
+  # two), and the stable version people have today.
+  e2e:
+    name: e2e (Chrome ${{ matrix.chrome }})
+    # `playwright install-deps` of 1.56 does not know ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        chrome: ['140', stable]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # The E2E build adds host access to 127.0.0.1 and a trigger hook; the
+      # production build, checked in the job above, must have neither.
+      - name: Build for E2E
+        run: npm run build:e2e
+
+      # Fonts for Chinese pages, above all; the image has most of the rest.
+      - name: Install what a browser needs
+        run: npx playwright install-deps chromium
+
+      # Chrome for Testing, because Chrome itself does not accept
+      # --load-extension since version 137.
+      - name: Get Chrome ${{ matrix.chrome }}
+        env:
+          CHROME: ${{ matrix.chrome }}
+        run: |
+          set -euo pipefail
+          versions=https://googlechromelabs.github.io/chrome-for-testing
+          if [ "$CHROME" = stable ]; then
+            list=last-known-good-versions-with-downloads.json
+            entry='.channels.Stable'
+          else
+            list=latest-versions-per-milestone-with-downloads.json
+            entry=".milestones[\"$CHROME\"]"
+          fi
+          url=$(curl -fsS --retry 3 "$versions/$list" |
+            jq -er "$entry.downloads.chrome[] | select(.platform == \"linux64\") | .url")
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/chrome.zip" "$url"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/chrome-linux64/chrome" --version
+          echo "E2E_CHROMIUM_PATH=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: playwright-report
+          name: playwright-report-chrome-${{ matrix.chrome }}
           path: playwright-report/
           retention-days: 7

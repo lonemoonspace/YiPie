@@ -1,6 +1,6 @@
 # 一瞥 YiPie · 开发计划
 
-> **版本**：v4.24（2026-12-27），历次改动见附录 F
+> **版本**：v4.25（2026-12-27），历次改动见附录 F
 > **状态**：阶段 0–6 的自动化部分全部完成，阶段 3–5 留给你的手工项见 §3 的表格。v0.1.0（2026-10-16）起已发布，最新是 v0.2.3（2026-12-26），GitHub Release、Chrome 应用商店与 Edge 加载项商店用同一个包。之后按 GitHub 里程碑推进：v0.2.4 可靠性、腾出 SW 体积与费用显示、v0.2.5 打磨、v0.3.0 证据与导出，逐条见 issue #68
 > **权威性**：本文档是路线图的唯一权威来源。`README.md` 的路线图表格、`CHANGELOG.md` 的条目都是摘要，与本文冲突时以本文为准。
 > **维护规则**：调整阶段划分、交付物、验收标准、§1.3 的技术决定或 §11 的已决事项，必须在本文内改，并在附录 F 记一行；不要只改 README。
@@ -621,14 +621,15 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 
 1. `npm version <version> --no-git-tag-version`：同时改 `package.json` 与 `package-lock.json` 里的所有版本字段，不要手改
 2. `CHANGELOG.md` 增加对应版本条目
-3. 跑完整闸门：`npm run gate` && `npm run build` && `npm run check:manifest` && `npm run check:bundle` && `npm run build:e2e` && `npm run test:e2e`（E2E 跑的是 E2E 构建，先 `build:e2e`）。另跑一次 `npm run check:models`，核对新手引导推荐的模型还在服务（§4.8）
+3. 跑完整闸门：`npm run gate` && `npm run build:e2e` && `npm run test:e2e`（E2E 跑的是 E2E 构建，先 `build:e2e`）。另跑 `npm audit`，与 `docs/dependency-audit.md` 对照。另跑一次 `npm run check:models`，核对新手引导推荐的模型还在服务（§4.8）
 4. 清掉 `.output/*-chrome.zip`，避免旧包被误拷进新版本目录
-5. `npm run zip`
-6. `scripts/verify-release.ts` 校验产物：
+5. `npm run zip`（先构建，再把这份构建打包）
+6. `npm run check:manifest` && `npm run check:bundle`，再由 `scripts/verify-release.ts` 校验产物。都在打包之后，看的才是要发布的那份文件（v4.25 前两项检查在打包重新构建之前跑，#61）：
    - 解开 zip，`manifest.json` 的 `version` 等于 `package.json`；
    - `.output/chrome-mv3/manifest.json` 也是目标版本；
-   - 权限与附录 C 一致；
-   - 不含 source map、`.env*`、E2E 钩子与测试构建才有的 host 权限。
+   - 权限与附录 C 一致，图标都在、像素对；
+   - 不含 source map、`.env*`、E2E 钩子与测试构建才有的 host 权限；
+   - zip 里的文件与 `.output/chrome-mv3` 逐字节相同。
 7. 跑一遍附录 H 的手工冒烟清单（Chrome 与 Edge 各一次）
 8. 提交、打 tag `v<version>`、推送，用 `gh release create` 发 Release，说明取自 `CHANGELOG.md`，按附录 I 的格式写（中英各一半，`--notes-file` 传文件）
 9. Chrome 应用商店与 Edge 加载项商店：分别在 Chrome 开发者后台和微软合作伙伴中心上传同一个 zip 并提交审核（你来做）；界面有变化时重拍截图
@@ -820,7 +821,8 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 - [ ] **模型没有任何工具**：页面内容一律视为不可信数据
 - [ ] **权限最小化**：与附录 C 一致；新权限必须先写理由
 - [ ] **无遥测、无第三方统计**：任何「顺手加个上报」的提议都按产品决定处理，默认拒绝
-- [ ] **依赖审计**：`npm audit` 的已知告警逐条记录处置理由（有修复的升级，无修复的记录影响面），不为了清零而盲目降级或替换依赖
+- [ ] **依赖审计**：`npm audit` 的已知告警逐条记录处置理由（有修复的升级，无修复的记录影响面），不为了清零而盲目降级或替换依赖。记录在 `docs/dependency-audit.md`；进发布包的依赖必须是 0 条，CI 会拦（v4.25）
+- [ ] **构建链路**：装依赖会运行它们的脚本，所以装依赖的 CI 任务只有读权限、不留令牌，能写仓库的任务不装依赖；actions 固定到提交（v4.25，`tests/scripts/workflows.test.ts` 核对）
 - [ ] **内容脚本只做它需要做的事**：外壳、提取、定位；不读取无关 DOM，不采集页面元数据
 
 ## 9. 性能与体积预算
@@ -838,7 +840,7 @@ scripts/           check-manifest.ts · check-bundle-budget.ts · lib/（判定�
 | 外壳可见（注入 → 外壳出现）          | < 50 ms                    | 阶段 1：脚本里约 4 ms；E2E 里约 18–22 ms（含 Playwright 往返）；v4.22 E2E 里中位数 16 ms                                      | 阶段 1 基准；E2E 只设宽松上限 |
 | 面板可交互（注入 → 面板就绪）        | < 300 ms                   | v4.22：E2E 里中位数 130 ms（Chrome for Testing 158；另一台机器上测到过 379 ms，受机器影响大）。阶段 1：E2E 里约 150–175 ms（接上并读完模型配置，含 Playwright 往返）；阶段 3：热启动 139–152 ms（先读快照，再读模型、Prompt 与设置）。浏览器里第一次打开面板约 350–400 ms，阶段 2 的 `main` 上同样如此，只是此前没有单独记录                               | 阶段 1 基准，记录不卡 CI |
 | 单测总时长                           | < 10 s                     | v4.23 实测 9.1–14.7 s（76 文件 / 1205 用例，CI 六次运行，看分到的机器快慢），慢的机器上超出预算；v4.22 为 7.1 s（70 文件 / 1128 用例，4 核云端容器；另一台机器上测到过 24.8 s，时长受机器影响大）；阶段 6 约 8.0–8.1 s（61 文件 / 869 用例；阶段 5 为 7.8–9.6 s、829 用例；阶段 4 为 6.3 s、748 用例），已接近预算：大半是每个文件单独起 worker 与 jsdom 的开销，超出时先评估 Vitest 的 `isolate: false` | CI 时长             |
-| E2E 单场景                           | < 60 s                     | v4.23 实测 99 条共约 2.1–2.6 min（CI，Chromium 1194）；v4.22 为 95 条、约 2.1 min（Chrome for Testing 158，4 核云端容器）；阶段 6 实测每条约 0.7–6 s（79 条共约 108 s；阶段 5 为 68 条约 96 s；阶段 4 为 57 条约 72 s）                               | Playwright timeout  |
+| E2E 单场景                           | < 60 s                     | v4.25 起 CI 在 Chrome 140 与当前稳定版上各跑一遍（两个任务并行）；v4.23 实测 99 条共约 2.1–2.6 min（CI，Chromium 1194）；v4.22 为 95 条、约 2.1 min（Chrome for Testing 158，4 核云端容器）；阶段 6 实测每条约 0.7–6 s（79 条共约 108 s；阶段 5 为 68 条约 96 s；阶段 4 为 57 条约 72 s）                               | Playwright timeout  |
 
 阶段 1 结束时用实测值校准过一次：各入口都远低于预算，预算不变；「面板可交互」定为 300 ms。之后要上调必须在附录 F 写明理由。
 
@@ -903,7 +905,7 @@ v4.24 的结果（2026-12-27，#76）：contract 改用 `zod/mini`，`background
 2. **实跑证据**：命令与输出（`gate` / `build` / `e2e` 的执行结果），失败或跳过的项明确写出来
 3. 已知限制与没做的事
 4. 下一阶段的入口，以及需要你决定的问题
-5. 测试包：CI 全部检查通过后，生产构建作为 artifact（`yipie-chrome-<提交>`，保留 14 天）放在那次运行的页面上，下载、解压后「加载已解压的扩展程序」（自阶段 4）
+5. 测试包：CI 的闸门与发布包检查通过后，生产构建作为 artifact（`yipie-chrome-<提交>`，保留 14 天）放在那次运行的页面上（E2E 是另一个任务，整次运行是绿的才算全部通过），下载、解压后「加载已解压的扩展程序」（自阶段 4）
 
 **我需要你提供的**
 
@@ -1079,10 +1081,11 @@ E2E 构建（`--mode e2e`）额外带 `host_permissions: http://127.0.0.1/*, htt
 | 2026-12-15 | v4.22，按 2026-12-15 的独立审阅同步文档（#75），并调整里程碑（用户同意）：<br>· **头部**：版本与状态改为现状（已发布到 v0.2.2，之后按里程碑推进）；§3 阶段 6 一行不再写「Release 待你决定」<br>· **§9**：各入口、单测、E2E 与面板就绪换成 3967d19 的实测；记下 `background.js` 到了预算的 99%、zod 占 91.0 kB，按阶段 0 的约定排 `zod/mini`（#76）<br>· **§4.5 细节 9**：SW 的消息表是 4 条，内置 Prompt 全文在 SW 里<br>· **§4.4 细节 12**：写清挂载期间换页的行为（整页面板跟到当前页，不会绑到旧页；选区面板比对触发页），实现不变<br>· **里程碑**：v0.2.3 面板与设置页状态（#56、#57、#73、#74、#75）；v0.2.4 腾出 SW 体积与费用显示（#76、#66、#77、#61、#78、#79、#80），费用显示从 v0.2.3 挪来、排在 `zod/mini` 之后；新增 v0.2.5 打磨（#58、#59、#60、#62、#81），原 v0.2.4 的这几项挪过去；v0.3.0 不变<br>· **发版**：`AGENTS.md`「发版」第 3 步加一句，把实测数字同步到 §9 |
 | 2026-12-22 | v4.23，v0.2.3 加进 2026-12-21 深度审阅里的五个小修（用户同意）：<br>· **附录 C**：`minimum_chrome_version` 从 110 改为 140。在 Chrome 110、125、131、137、139、140、141 上逐个跑过：139 及更旧的版本没有 `storage.local.setAccessLevel`，凭据隔离的闸门按设计不放行，面板打不开、设置也读不出；140 起正常，E2E 在 140 上全部通过（#84）<br>· **§4.8**：新手引导推荐的模型名换成 2026-12-22 核对过的现行型号，并改为按系列名取最新一代（原来写死的型号在九家里有八家已停用、弃用或定了停用日期）；新增 `npm run check:models`，发版前对照公开目录 models.dev 核对一次（§4.7 第 3 步）（#85）<br>· **§4.6 细节 5**：引用匹配不再区分引号、破折号、间隔号的写法，也不看零宽字符（#86）；引用里允许方括号，模型删掉或带上脚注标记 `[1]` 都能对上（#87）；引用在比窗口高、或自带滚动条的元素里时，滚动到引用本身而不是元素的中间，横向也一样（#88） |
 | 2026-12-27 | v4.24，v0.2.4 的第一步：contract 改用 `zod/mini`（#76）：<br>· **§9、§1.1**：`background.js` 148.42 → 88.46 kB，共享 chunk 394.58 → 334.88 kB，整包 767.82 → 648.16 kB；SW 的预算从 150 收紧到 110 kB，共享 chunk 从 450 收紧到 390 kB，理由见 §9。`check:bundle` 另列出每项预算还剩多少<br>· **§2.2**：ESLint 只放行 `zod/mini`，拦下 `zod` 的其它入口；schema 报错的文字由 `contract/issues.ts` 写，RPC 的回复与日志共用 |
+| 2026-12-27 | v4.25，v0.2.4 的第二步：发布流程、依赖与 E2E 环境（#94、#61、#77、#80）：<br>· **发布**（§4.7 第 3–8 步、§8）：`release.yml` 拆成两个任务。装依赖、构建、检查的任务只有读权限；能写仓库的任务不装依赖，只拿打好的 zip 建 Release。只能从 main 触发。manifest、体积、发布包三项检查都挪到打包之后；zip 与构建目录改为逐字节比对（原来按 UTF-8 文字比，两张不同的 PNG 可能看不出差别），并检查包里的图标<br>· **CI**（§5、§12）：`quality.yml` 只在 PR 与 main 上跑，同一个提交不再跑两遍；E2E 单独一个任务，在声明的最低版本（140）与当前稳定版上各跑一遍，用 Chrome for Testing，不再用 Playwright 自带的 Chromium 141<br>· **依赖**（§8）：`npm audit` 从 20 条降到 5 条（同一条上游链，只在构建时读自己的 HTML），记录在 `docs/dependency-audit.md`；进发布包的依赖有告警 CI 就失败；actions 固定到提交；Dependabot 每周一提更新<br>· **E2E**：fixture 核对浏览器确实按要求的语言启动。Linux 上 `--lang` 不起作用（140、141、159 上实测），决定语言的是 `LANGUAGE` |
 
 ## 附录 G —— 开发环境备注（已迁入 `AGENTS.md`）
 
-无 root 沙箱里跑 E2E 的步骤不属于路线图，已迁入 `AGENTS.md` 的「开发环境备注」。CI 不需要这些步骤：`quality.yml` 用 `npx playwright install --with-deps chromium` 装齐依赖。
+无 root 沙箱里跑 E2E 的步骤不属于路线图，已迁入 `AGENTS.md` 的「开发环境备注」。CI 不需要这些步骤：`quality.yml` 用 `npx playwright install-deps chromium` 装齐依赖，浏览器用 Chrome for Testing（v4.25）。
 
 ## 附录 H —— 触发路径手工冒烟清单
 
