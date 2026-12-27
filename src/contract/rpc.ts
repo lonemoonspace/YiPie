@@ -371,11 +371,11 @@ export const RPC_METHODS = {
   // Saves the panel's whole conversation (answers and follow-up questions,
   // never the page or a credential) in session storage. `revision` counts
   // this panel's saves: one older than the last one stored arrived late and
-  // is ignored (`stored: false`). An empty conversation means the user
-  // started over, so nothing is restored for the page any more.
+  // is ignored (`stored: false`). The panel saves once a turn is answered, so
+  // a conversation is never empty.
   'snapshot.save': {
     input: z.strictObject({
-      messages: z.array(SnapshotMessage).check(z.maxLength(1_000)),
+      messages: z.array(SnapshotMessage).check(z.minLength(1), z.maxLength(1_000)),
       revision: z.int().check(z.nonnegative()),
     }),
     output: z.object({ stored: z.boolean(), truncated: z.boolean() }),

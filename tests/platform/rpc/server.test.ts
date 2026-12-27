@@ -862,14 +862,12 @@ describe('RPC dispatcher: what the panel reads and keeps', () => {
     );
   });
 
-  it('takes an empty conversation (the user started over), but not a malformed one', async () => {
+  it('refuses a conversation that is malformed or empty', async () => {
     const save = vi.fn(() => Promise.resolve({ stored: true, truncated: false }));
     const { dispatch } = setup({ 'snapshot.save': save });
 
-    expect(
-      await dispatch(request('snapshot.save', { messages: [], revision: 2 }), PANEL),
-    ).toMatchObject({ ok: true });
     for (const input of [
+      { messages: [], revision: 1 },
       { messages: [answer] },
       { messages: [answer], revision: -1 },
       { messages: [answer], revision: 1.5 },
@@ -880,6 +878,6 @@ describe('RPC dispatcher: what the panel reads and keeps', () => {
         error: { code: 'bad-request' },
       });
     }
-    expect(save).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
   });
 });

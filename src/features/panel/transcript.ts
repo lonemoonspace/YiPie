@@ -16,30 +16,38 @@ export interface TranscriptDeps {
   dispatch: (event: PanelEvent) => void;
 }
 
+/** A turn to answer: what it asks, and how many finished turns come before it. */
+export interface TurnToRun {
+  /** Null for the summary. */
+  question: string | null;
+  /** The finished turns after these are the ones it takes the place of. */
+  keep: number;
+}
+
 /**
  * What the panel's conversation holds: the finished turns, which follow-ups
- * carry and which are saved, and the turn that is not finished yet. How a
- * turn gets its answer is `answerTurn`'s business, and what the user may do
- * when, the conversation's (`conversation.ts`).
+ * carry and which are saved, and the turn that is not finished yet. A turn
+ * that takes the place of others (a retry, another model, a new summary)
+ * does so once it is answered: until then they are the conversation, here
+ * and in the saved copy, so nothing is lost when it fails (#90). How a turn
+ * gets its answer is `answerTurn`'s business, and what the user may do when,
+ * the conversation's (`conversation.ts`).
  */
 export interface Transcript {
   /** The finished turns, oldest first. */
   finished: () => readonly Exchange[];
-  /** The turn in flight, or the latest one if it failed or stopped empty. Not a finished one. */
-  pending: () => { question: string | null } | null;
+  /** The turn to run "again": the one that got no answer, or else the latest finished one. */
+  latest: () => TurnToRun;
   /** Takes over a conversation that was saved before. */
   restore: (turns: Exchange[]) => void;
-  /** A turn begins after the finished ones. */
-  begin: (question: string | null) => void;
-  /** The turn is answered: it joins the finished ones, and they are saved. */
-  finish: (turn: Exchange) => void;
-  /**
-   * Takes the latest finished turn out, to be answered again, and saves the
-   * others: the saved conversation loses it now, as the panel does.
-   */
-  takeLast: () => Exchange | null;
-  /** Starts over: the saved conversation is cleared now, as the panel shows it. */
-  clear: () => void;
+  /** A turn begins. */
+  begin: (turn: TurnToRun) => void;
+  /** The finished turns that the turn begun last takes the place of, while it has no answer. */
+  replaced: () => readonly Exchange[];
+  /** The turn begun last is answered: it takes its place, and the conversation is saved. */
+  finish: (answer: Omit<Exchange, 'question'>) => void;
+  /** The turn begun last is given up, as if it had never begun. */
+  abandon: () => void;
 }
 
 /**
@@ -51,15 +59,15 @@ export function createTranscript(
   { saves, life }: { saves: () => boolean; life: () => number },
 ): Transcript {
   let history: Exchange[] = [];
-  let pending: { question: string | null } | null = null;
+  /** The turn in flight, or the latest one if it failed or stopped empty. Not in `history`. */
+  let pending: TurnToRun | null = null;
   /** Counts saves: the background keeps the newest, and only the newest one's result is shown. */
   let revision = 0;
 
   /**
    * Saves the finished turns as they are now. It goes out at once, carrying
    * its revision: whatever order saves arrive in, the background keeps the
-   * newest (PR #4 review). An empty conversation means the user started
-   * over, so nothing older can be restored once it is stored.
+   * newest (PR #4 review).
    */
   function persist() {
     if (!saves()) return;
@@ -91,31 +99,28 @@ export function createTranscript(
 
   return {
     finished: () => history,
-    pending: () => pending,
+    latest: () =>
+      pending ?? {
+        question: history.at(-1)?.question ?? null,
+        keep: Math.max(0, history.length - 1),
+      },
     restore(turns) {
       history = turns;
       pending = null;
     },
-    begin(question) {
-      pending = { question };
+    begin(turn) {
+      pending = turn;
     },
-    finish(turn) {
-      history = [...history, turn];
+    replaced: () => (pending === null ? [] : history.slice(pending.keep)),
+    finish(answer) {
+      if (pending === null) return;
+      const { question, keep } = pending;
+      history = [...history.slice(0, keep), { question, ...answer }];
       pending = null;
       persist();
     },
-    takeLast() {
-      const last = history.at(-1);
-      if (last === undefined) return null;
-      history = history.slice(0, -1);
-      persist();
-      return last;
-    },
-    clear() {
-      const cleared = history.length > 0;
-      history = [];
+    abandon() {
       pending = null;
-      if (cleared) persist();
     },
   };
 }

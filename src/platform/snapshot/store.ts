@@ -42,7 +42,7 @@ export interface SnapshotRevision {
 export interface SnapshotStore {
   /**
    * The conversation saved for `pageKey` in `tabId`. Restoring it counts as
-   * using it. An empty conversation (the user started over) reads as none.
+   * using it.
    */
   get(tabId: number, pageKey: string): Promise<SnapshotLookup>;
   /**
@@ -159,7 +159,7 @@ export function createSnapshotStore(
         if (read.status === 'invalid') {
           logger.warn('A saved conversation is unreadable:', read.reason, read.issues);
         }
-        if (read.status !== 'ok' || read.value.messages.length === 0) return { status: 'none' };
+        if (read.status !== 'ok') return { status: 'none' };
         // Only for eviction's order: a read that found the conversation
         // answers with it even if this write fails (#29).
         await index
@@ -287,8 +287,7 @@ export function byteSize(value: unknown): number {
 /**
  * The snapshot of `messages`, within `limit` bytes: the oldest exchanges are
  * dropped until it fits, so the conversation still begins with an answer
- * (§4.4, decision 2). Null when not even the latest answer fits. No messages
- * make an empty snapshot: the user started over.
+ * (§4.4, decision 2). Null when not even the latest answer fits.
  */
 export function fitPage(
   pageKey: string,
@@ -300,12 +299,6 @@ export function fitPage(
   // array is its items, the commas between them, and what surrounds it.
   const sizes = messages.map(byteSize);
   const empty = (truncated: boolean) => byteSize({ pageKey, messages: [], updatedAt, truncated });
-  if (messages.length === 0) {
-    return {
-      snapshot: { pageKey, messages: [], updatedAt, truncated: false },
-      bytes: empty(false),
-    };
-  }
   let rest = sizes.reduce((sum, size) => sum + size, 0);
 
   for (let start = 0; start < messages.length;) {

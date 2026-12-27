@@ -332,7 +332,7 @@ describe('conversation: summary and follow-ups', () => {
     });
   });
 
-  it('starts over on a new summary: the conversation goes, and the next save replaces it', async () => {
+  it('starts over on a new summary, which takes the place of the whole conversation', async () => {
     const h = harness({ scripts: [answer('总结'), answer('回答'), answer('新总结')] });
     await h.conversation.open();
     await settle();
@@ -345,7 +345,6 @@ describe('conversation: summary and follow-ups', () => {
     expect(h.sent(2)).toHaveLength(2);
     expect(h.state().turns.map((turn) => turn.text)).toEqual(['新总结']);
     expect(h.saves.slice(2).map((saved) => saved.map((message) => message.content))).toEqual([
-      [],
       ['新总结'],
     ]);
   });
@@ -1284,6 +1283,251 @@ describe('conversation: one request at a time', () => {
   });
 });
 
+describe('conversation: an answer stays until another one takes its place (#90)', () => {
+  const broken: Script = {
+    texts: ['新回答的半截'],
+    outcome: { kind: 'error', error: { kind: 'server', status: 500, detail: 'boom' } },
+  };
+  const texts = (h: ReturnType<typeof harness>) =>
+    h.state().turns.map((turn) => [turn.question, turn.text]);
+  const saved = (h: ReturnType<typeof harness>) =>
+    h.saves.at(-1)?.map((message) => message.content) ?? [];
+  /** A summary and one follow-up, answered; then what `scripts` say. */
+  const talked = async (...scripts: Script[]) => {
+    const h = harness({ scripts: [answer('总结'), answer('回答'), ...scripts] });
+    await h.conversation.open();
+    await settle();
+    h.conversation.ask('问');
+    await settle();
+    return h;
+  };
+  const conversation = [
+    [null, '总结'],
+    ['问', '回答'],
+  ];
+
+  it('brings back the answer when running its turn again fails, and tries that again on retry', async () => {
+    const h = await talked(broken, answer('新回答'));
+
+    h.conversation.retry();
+    await settle();
+
+    expect(h.state()).toMatchObject({
+      phase: 'error',
+      problem: { kind: 'llm', error: { status: 500 } },
+    });
+    expect(texts(h)).toEqual(conversation);
+    // What is saved was not touched either.
+    expect(h.saves).toHaveLength(2);
+
+    h.conversation.retry();
+    await settle();
+
+    expect(h.sent(3)).toEqual(h.sent(2));
+    expect(texts(h)).toEqual([
+      [null, '总结'],
+      ['问', '新回答'],
+    ]);
+    expect(saved(h)).toEqual(['总结', '问', '新回答']);
+  });
+
+  it('brings back the whole conversation when a new summary fails, and follow-ups go on with it', async () => {
+    const h = await talked(broken, answer('再答'));
+
+    h.conversation.summarize();
+    await settle();
+
+    expect(h.state().phase).toBe('error');
+    expect(texts(h)).toEqual(conversation);
+    expect(h.saves).toHaveLength(2);
+    expect(canAsk(h.state())).toBe(true);
+
+    expect(h.conversation.ask('再问')).toBe(true);
+    await settle();
+
+    expect(h.sent(3).slice(2)).toEqual([
+      { role: 'assistant', content: '总结' },
+      { role: 'user', content: '问' },
+      { role: 'assistant', content: '回答' },
+      { role: 'user', content: '再问' },
+    ]);
+    expect(saved(h)).toEqual(['总结', '问', '回答', '再问', '再答']);
+  });
+
+  it('brings back the answer when another model or prompt fails', async () => {
+    const h = await talked(broken, broken, answer('第三个模型的总结'));
+
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    expect(texts(h)).toEqual(conversation);
+
+    h.conversation.switchPrompt('p2');
+    await settle();
+    expect(texts(h)).toEqual(conversation);
+    expect(h.saves).toHaveLength(2);
+
+    // What failed is what another model is asked: the new summary.
+    h.conversation.switchModel({ id: 'm1' });
+    await settle();
+    expect(h.sent(4)).toHaveLength(2);
+    expect(texts(h)).toEqual([[null, '第三个模型的总结']]);
+    expect(saved(h)).toEqual(['第三个模型的总结']);
+  });
+
+  it('keeps what is saved while the new answer is on its way, also when the panel closes', async () => {
+    const h = await talked({ texts: ['新总结的半截'], hang: true });
+
+    h.conversation.summarize();
+    await settle();
+    expect(texts(h)).toEqual([[null, '新总结的半截']]);
+    h.conversation.dispose();
+    await settle();
+
+    expect(saved(h)).toEqual(['总结', '问', '回答']);
+  });
+
+  it('keeps a whole answer when the new one is stopped, however much had arrived', async () => {
+    const h = await talked(
+      { texts: [], hang: true },
+      { texts: ['新总结的半截'], hang: true },
+      answer('换模型后的回答'),
+    );
+
+    for (const attempt of [1, 2]) {
+      h.conversation.summarize();
+      await settle();
+      expect(h.requests).toHaveLength(2 + attempt);
+      h.conversation.stop();
+      await settle();
+
+      expect(h.state()).toMatchObject({ phase: 'stopped', problem: null });
+      expect(texts(h)).toEqual(conversation);
+      expect(h.state().turns.map((turn) => turn.status)).toEqual(['done', 'done']);
+      expect(h.saves).toHaveLength(2);
+    }
+
+    // The summary was given up: another model answers the latest question.
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    expect(h.sent(4).slice(2)).toEqual([
+      { role: 'assistant', content: '总结' },
+      { role: 'user', content: '问' },
+    ]);
+    expect(saved(h)).toEqual(['总结', '问', '换模型后的回答']);
+  });
+
+  it('keeps it too when stopped while the page is read', async () => {
+    let read: (page: PageContext) => void = () => {};
+    const h = await talked(answer('不该有'));
+    h.extract.mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+
+    h.conversation.retry();
+    await settle();
+    h.conversation.stop();
+    read(page);
+    await settle();
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.state().phase).toBe('stopped');
+    expect(texts(h)).toEqual(conversation);
+  });
+
+  it('takes the newer half when the earlier answer was stopped halfway as well', async () => {
+    const h = harness({
+      scripts: [
+        { texts: ['一点'], hang: true },
+        { texts: ['多一点'], hang: true },
+      ],
+    });
+    await h.conversation.open();
+    await settle();
+    h.conversation.stop();
+    await settle();
+
+    h.conversation.summarize();
+    await settle();
+    h.conversation.stop();
+    await settle();
+
+    expect(h.state().turns).toMatchObject([{ text: '多一点', status: 'stopped' }]);
+    expect(h.saves.at(-1)).toMatchObject([{ content: '多一点', stopped: true }]);
+  });
+
+  it('takes an answer that was cut off, but keeps one when the next is stopped', async () => {
+    const cutOff = (text: string): Script => ({
+      texts: [text],
+      outcome: { kind: 'done', usage: null, ending: 'cut-off' },
+    });
+    // Some services never say that an answer is complete: every one of
+    // theirs looks cut off, and they are to be replaced as any other.
+    const h = harness({
+      scripts: [cutOff('总结'), cutOff('新总结'), { texts: ['半截'], hang: true }],
+    });
+    await h.conversation.open();
+    await settle();
+    h.conversation.summarize();
+    await settle();
+    expect(texts(h)).toEqual([[null, '新总结']]);
+
+    h.conversation.summarize();
+    await settle();
+    h.conversation.stop();
+    await settle();
+
+    expect(texts(h)).toEqual([[null, '新总结']]);
+    expect(h.state().turns[0]).toMatchObject({ status: 'done', ending: 'cut-off' });
+    expect(h.saves.at(-1)).toMatchObject([{ content: '新总结', stopped: true }]);
+  });
+
+  it('brings it back when a pick made meanwhile cannot be stored, and goes on once it is', async () => {
+    let refuse = true;
+    const h = harness({
+      scripts: [answer('总结'), { texts: ['半截'], hang: true }, broken, answer('新总结')],
+      choose: () => (refuse ? Promise.reject(new Error('read-only')) : Promise.resolve({})),
+    });
+    await h.conversation.open();
+    await settle();
+    h.conversation.summarize();
+    await settle();
+
+    h.conversation.switchModel({ id: 'm2' });
+    await settle();
+    expect(h.state()).toMatchObject({ phase: 'error', problem: { kind: 'switch' } });
+    expect(texts(h)).toEqual([[null, '总结']]);
+
+    // The pick is made again, and the summary it had dropped runs, and fails.
+    refuse = false;
+    h.conversation.retry();
+    await settle();
+    expect(h.state()).toMatchObject({ phase: 'error', problem: { kind: 'llm' } });
+    expect(texts(h)).toEqual([[null, '总结']]);
+
+    h.conversation.retry();
+    await settle();
+    expect(texts(h)).toEqual([[null, '新总结']]);
+    expect(h.saves.map((messages) => messages.map((message) => message.content))).toEqual([
+      ['总结'],
+      ['新总结'],
+    ]);
+  });
+
+  it('brings back what a selection got as well, and still saves nothing', async () => {
+    const h = harness({
+      page: { ...page, selection: '选中的一段。' },
+      scripts: [answer('选区总结'), broken],
+    });
+    await h.conversation.open('selection');
+    await settle();
+
+    h.conversation.summarize();
+    await settle();
+
+    expect(h.state().phase).toBe('error');
+    expect(texts(h)).toEqual([[null, '选区总结']]);
+    expect(h.saves).toHaveLength(0);
+  });
+});
+
 describe('conversation: usage', () => {
   it("shows the service's figures when it reports them", async () => {
     const h = harness({ scripts: [answer('总结')] });
@@ -1996,36 +2240,6 @@ describe('conversation: what goes on after the user moved on (PR #4 review)', ()
     expect(h.events.some((event) => event.type === 'restored')).toBe(false);
     expect(h.requests).toHaveLength(1);
     expect(h.state().turns.map((turn) => turn.text)).toEqual(['总结']);
-  });
-
-  it('saves the emptied conversation as soon as the user starts over, newer than every save before', async () => {
-    const h = harness({ scripts: [answer('总结'), answer('回答'), { texts: ['新'], hang: true }] });
-    await h.conversation.open();
-    await settle();
-    h.conversation.ask('问');
-    await settle();
-    expect(h.revisions).toEqual([1, 2]);
-
-    h.conversation.summarize();
-    await settle();
-
-    // The new summary is still coming; the old conversation is no longer what is saved.
-    expect(h.saves.at(-1)).toEqual([]);
-    expect(h.revisions).toEqual([1, 2, 3]);
-  });
-
-  it('saves the conversation without the turn it answers again, as soon as it starts', async () => {
-    const h = harness({ scripts: [answer('总结'), answer('回答'), { texts: [], hang: true }] });
-    await h.conversation.open();
-    await settle();
-    h.conversation.ask('问');
-    await settle();
-
-    h.conversation.retry();
-    await settle();
-
-    expect(h.saves.at(-1)?.map((message) => message.content)).toEqual(['总结']);
-    expect(h.revisions).toEqual([1, 2, 3]);
   });
 
   it('shows only what the newest save reports, whatever order the answers come in', async () => {

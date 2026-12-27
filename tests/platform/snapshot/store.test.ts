@@ -477,18 +477,6 @@ describe('snapshot store: saves that arrive late', () => {
     expect(await snapshots.get(1, PAGE)).toMatchObject({ messages: [answer('新面板')] });
   });
 
-  it('reads an emptied conversation as nothing saved, and a late older save cannot bring it back', async () => {
-    const { snapshots } = withStore();
-    await snapshots.save(1, PAGE, [answer('总结')], from('doc-a', 1));
-    await snapshots.save(1, PAGE, [], from('doc-a', 3));
-
-    expect(await snapshots.get(1, PAGE)).toEqual({ status: 'none' });
-    expect(
-      await snapshots.save(1, PAGE, [answer('总结'), question('问')], from('doc-a', 2)),
-    ).toMatchObject({ stored: false });
-    expect(await snapshots.get(1, PAGE)).toEqual({ status: 'none' });
-  });
-
   it('keeps the order of saves for different pages and tabs apart', async () => {
     const { snapshots } = withStore();
     await snapshots.save(1, PAGE, [answer('甲')], from('doc-a', 5));

@@ -250,8 +250,9 @@ export const pages = {
 
   'panel.stop': '停止',
   'panel.retry': '重新总结',
-  'panel.retry.title': '清空这一页的对话，重新总结',
+  'panel.retry.title': '重新总结这一页，完成后代替现在的对话',
   'panel.retryTurn': '重试',
+  'panel.kept': '原来的回答没有变。',
   'panel.cutRetry': '裁剪后重试',
   'panel.openSettings': '打开设置',
   'panel.summarize': '总结此页',
@@ -264,6 +265,7 @@ export const pages = {
   'panel.status.thinking': '{model} 正在思考…',
   'panel.status.done': '完成',
   'panel.status.stopped': '已停止',
+  'panel.status.stoppedKept': '已停止，原来的回答没有变',
   'panel.status.error': '没有完成',
   'panel.status.retrying': '请求没有成功，{seconds} 秒后自动重试一次…',
   'panel.truncated': '正文过长，只发送了开头部分。',

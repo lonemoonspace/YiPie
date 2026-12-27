@@ -8,7 +8,7 @@ import { createLatestOnly } from './latest-only';
 import { createModelSwitcher, type ModelPick } from './model-switcher';
 import { toExchanges } from './saved-turns';
 import type { Exchange } from './state';
-import { createTranscript, type TranscriptDeps } from './transcript';
+import { createTranscript, type TranscriptDeps, type TurnToRun } from './transcript';
 
 export interface ConversationDeps extends AnswerDeps, TranscriptDeps {
   /** The conversation saved for this page in this tab (`snapshot.get`). */
@@ -28,7 +28,11 @@ export interface Conversation {
    * own conversation stays as it was (docs/development-plan.md §4.6).
    */
   open: (mode?: PanelMode) => Promise<void>;
-  /** Starts over with a new summary of the page. */
+  /**
+   * Starts over with a new summary of the page. As with every run that takes
+   * the place of finished turns, they go once the new answer is complete: if
+   * it fails or is stopped, they are still there (#90).
+   */
   summarize: () => void;
   /**
    * Asks a follow-up question about the page. False when it cannot be asked
@@ -41,7 +45,10 @@ export interface Conversation {
    * is cut this once; the setting stays as it is.
    */
   retry: (options?: { cut?: boolean }) => void;
-  /** Ends the request in flight; what arrived stays. */
+  /**
+   * Ends the request in flight; what arrived stays, unless it was to take
+   * the place of an answer that is complete: then that one stays.
+   */
   stop: () => void;
   /** Makes the pick the default model, then runs the latest turn again with it. */
   switchModel: (pick: ModelPick) => void;
@@ -73,6 +80,9 @@ interface PickMade {
   at: number;
   life: number;
 }
+
+/** The summary: no question, and nothing before it. */
+const SUMMARY: TurnToRun = { question: null, keep: 0 };
 
 /**
  * The panel's conversation with the model about one page
@@ -174,11 +184,12 @@ export function createConversation(deps: ConversationDeps): Conversation {
   }
 
   /** Runs a turn; once it ends, the menus catch up with what changed meanwhile (#73). */
-  function start(question: string | null, options: { cut?: boolean } = {}): Promise<void> {
-    return runTurn(question, options).finally(catchUp);
+  function start(turn: TurnToRun, options: { cut?: boolean } = {}): Promise<void> {
+    return runTurn(turn, options).finally(catchUp);
   }
 
-  async function runTurn(question: string | null, options: { cut?: boolean }) {
+  async function runTurn(turn: TurnToRun, options: { cut?: boolean }) {
+    const { question, keep } = turn;
     action += 1;
     waiting = false;
     failedPick = null;
@@ -186,13 +197,12 @@ export function createConversation(deps: ConversationDeps): Conversation {
     drop();
     const controller = new AbortController();
     run = controller;
-    const past = transcript.finished();
-    transcript.begin(question);
-    deps.dispatch({ type: 'start', question, keep: past.length });
+    transcript.begin(turn);
+    deps.dispatch({ type: 'start', question, keep });
 
     const result = await answerTurn(deps, {
       question,
-      past,
+      past: transcript.finished().slice(0, keep),
       onSelection: mode === 'selection',
       cut: options.cut === true,
       signal: controller.signal,
@@ -207,26 +217,43 @@ export function createConversation(deps: ConversationDeps): Conversation {
     if (result.kind === 'failed') {
       const { problem } = result;
       noModel = problem.kind === 'no-model';
+      bringBack();
       deps.dispatch({ type: 'failed', problem });
       return;
     }
     const { answer, usage, source } = result;
+    // Cut at the length limit, or cut off, it still replaces what was there:
+    // some services never say that an answer is complete.
+    const ending = result.kind === 'done' ? result.ending : undefined;
+    const how = ending === undefined ? {} : { ending };
     if (result.kind === 'done') {
-      const { ending } = result;
-      deps.dispatch({
-        type: 'finished',
-        usage: result.usage,
-        ...(ending === undefined ? {} : { ending }),
-      });
+      deps.dispatch({ type: 'finished', usage: result.usage, ...how });
     } else {
+      // Stopped by the user, it replaces only answers they had stopped too,
+      // not one that ran to its end; with nothing in it, none at all.
+      if (usage === null || transcript.replaced().some(({ stopped }) => !stopped)) return giveUp();
       deps.dispatch({ type: 'stopped', usage });
-      // Stopped before anything arrived: there is nothing to keep.
-      if (usage === null) return;
     }
-    verify(past.length, answer, source);
-    // An answer that did not end as a whole is saved as one that stopped.
-    const stopped = result.kind === 'stopped' || result.ending !== undefined;
-    transcript.finish({ question, answer, stopped, usage });
+    verify(keep, answer, source);
+    transcript.finish({ answer, stopped: result.kind === 'stopped', usage, ...how });
+  }
+
+  /** The turn in flight ends without an answer: what it was to replace is shown again (#90). */
+  function bringBack() {
+    if (transcript.replaced().length > 0) deps.dispatch({ type: 'putBack' });
+  }
+
+  /**
+   * The user stopped the turn in flight, and it keeps nothing. If it was to
+   * replace others, the conversation is what it was before; otherwise the
+   * turn stays, empty, and can run again.
+   */
+  function giveUp() {
+    if (transcript.replaced().length > 0) {
+      bringBack();
+      transcript.abandon();
+    }
+    deps.dispatch({ type: 'stopped', usage: null });
   }
 
   function retry(options: { cut?: boolean } = {}) {
@@ -238,15 +265,11 @@ export function createConversation(deps: ConversationDeps): Conversation {
       again();
       return;
     }
-    // The latest turn runs again: the one that failed, or else the latest
-    // finished one.
-    const turn = transcript.pending() ?? transcript.takeLast();
-    void start(turn?.question ?? null, options);
+    void start(transcript.latest(), options);
   }
 
   function restart() {
-    transcript.clear();
-    void start(null);
+    void start(SUMMARY);
   }
 
   // A model pick and a prompt pick go out on their own queues. What follows
@@ -330,6 +353,8 @@ export function createConversation(deps: ConversationDeps): Conversation {
     promptPicked = false;
     drop();
     failedPick = again;
+    // The pick had dropped the turn in flight.
+    bringBack();
     deps.dispatch({ type: 'failed', problem: { kind: 'switch', detail: messageOf(error) } });
     showStored();
   };
@@ -395,7 +420,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       mode = opening;
       if (mode === 'selection') {
         deps.dispatch({ type: 'mode', mode });
-        void start(null);
+        void start(SUMMARY);
         return;
       }
       let saved: SnapshotView = { status: 'none' };
@@ -445,11 +470,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
         deps.dispatch({ type: 'ready' });
         return;
       }
-      void start(null);
+      void start(SUMMARY);
     },
 
-    // Starting over clears the saved conversation now, as the panel does,
-    // rather than when the new summary is done.
     summarize() {
       // Waiting, with a pick on its way: the summary follows the pick, so it
       // reads the new default and the pick is not dropped (#27).
@@ -465,8 +488,9 @@ export function createConversation(deps: ConversationDeps): Conversation {
 
     ask(question) {
       const text = question.trim();
-      if (text === '' || run !== null || transcript.finished().length === 0) return false;
-      void start(text);
+      const { length } = transcript.finished();
+      if (text === '' || run !== null || length === 0) return false;
+      void start({ question: text, keep: length });
       return true;
     },
 
@@ -485,7 +509,7 @@ export function createConversation(deps: ConversationDeps): Conversation {
       action += 1;
       promptPicked = false;
       drop();
-      deps.dispatch({ type: 'stopped', usage: null });
+      giveUp();
     },
 
     switchModel,

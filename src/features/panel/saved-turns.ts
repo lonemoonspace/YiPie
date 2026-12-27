@@ -7,9 +7,10 @@ import type { Exchange } from './state';
 
 /**
  * The conversation as it is saved: never the page, never a credential. A
- * message too long for a snapshot is cut to its start (`savedText`), and a
- * cut answer is saved as stopped: the background would refuse the whole save
- * otherwise, and every save after it.
+ * message too long for a snapshot is cut to its start (`savedText`): the
+ * background would refuse the whole save otherwise, and every save after it.
+ * An answer cut that way, or one that did not end as a whole, is saved as
+ * one that stopped.
  */
 export function toSnapshotMessages(history: readonly Exchange[]): SnapshotMessage[] {
   return history.flatMap((exchange): SnapshotMessage[] => {
@@ -21,7 +22,7 @@ export function toSnapshotMessages(history: readonly Exchange[]): SnapshotMessag
       {
         role: 'assistant',
         content: answer,
-        stopped: exchange.stopped || answer !== exchange.answer,
+        stopped: exchange.stopped || exchange.ending !== undefined || answer !== exchange.answer,
         usage: exchange.usage,
       },
     ];

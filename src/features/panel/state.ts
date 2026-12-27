@@ -91,8 +91,9 @@ export type SnapshotNote =
  * (docs/development-plan.md §4.2). Before the first run it is attaching;
  * after restoring a saved conversation, restored; when the settings say not
  * to summarize on opening, ready until the user asks for one. Text received before a
- * stop or an error stays on screen; a pick from a menu drops the run in
- * flight, and what it had shown with it.
+ * stop or an error stays on screen, unless it was to replace an answer: then
+ * that one comes back. A pick from a menu drops the run in flight, and what
+ * it had shown with it.
  */
 export interface PanelState {
   phase:
@@ -123,6 +124,11 @@ export interface PanelState {
    */
   retrying: number | null;
   turns: Turn[];
+  /**
+   * The finished turns that the last one takes the place of while it is being
+   * answered. They are not shown, and come back if it is not (`putBack`, #90).
+   */
+  replaced: Turn[];
   /** Why the latest run did not finish; it belongs to the last turn, if there is one. */
   problem: PanelProblem | null;
   snapshot: SnapshotNote | null;
@@ -132,8 +138,11 @@ export interface PanelState {
 export interface Exchange {
   question: string | null;
   answer: string;
+  /** The user stopped it. Restored: that, or it did not end as a whole. */
   stopped: boolean;
   usage: TurnUsage | null;
+  /** As in `Turn`. A saved conversation does not say it. */
+  ending?: 'length' | 'cut-off';
 }
 
 export type PanelEvent =
@@ -141,8 +150,10 @@ export type PanelEvent =
   | { type: 'ready' }
   /** A saved conversation is shown instead of a new summary. */
   | { type: 'restored'; exchanges: Exchange[]; truncated: boolean }
-  /** A new turn begins after the first `keep` turns; the others are gone. */
+  /** A new turn begins after the first `keep` turns, in the place of the others. */
   | { type: 'start'; question: string | null; keep: number }
+  /** The last turn got no answer: the finished ones it was to replace come back. */
+  | { type: 'putBack' }
   | { type: 'models'; models: ModelChoice[]; modelId: string | null }
   | { type: 'prompts'; prompts: PromptChoice[]; promptId: string | null }
   /** The panel was opened on the selection. */
@@ -186,6 +197,7 @@ export const INITIAL_PANEL_STATE: PanelState = {
   origin: null,
   retrying: null,
   turns: [],
+  replaced: [],
   problem: null,
   snapshot: null,
 };
@@ -204,6 +216,19 @@ export function canAsk(state: PanelState): boolean {
 /** A turn the conversation keeps: finished or stopped, with an answer. */
 export function isAnswered(turn: Turn): boolean {
   return (turn.status === 'done' || turn.status === 'stopped') && turn.text !== '';
+}
+
+/**
+ * The latest run was to replace an answer and did not get one of its own: the
+ * answer shown last is the earlier one (#90).
+ */
+export function earlierKept({ phase, problem, turns }: PanelState): boolean {
+  const last = turns.at(-1);
+  if (last === undefined) return false;
+  // A stop keeps the half it interrupted only when no whole answer comes back.
+  if (phase === 'stopped') return last.status === 'done';
+  // A turn that failed is not an answer. A failed pick replaces nothing.
+  return phase === 'error' && problem?.kind !== 'switch' && isAnswered(last);
 }
 
 /** Display name of the model in use, or empty while unknown. */
@@ -237,14 +262,17 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         problem: null,
         snapshot: event.truncated ? { kind: 'restored-truncated' } : state.snapshot,
       };
-    case 'start':
+    case 'start': {
+      // A turn dropped halfway (by a pick) runs again: what it was to replace
+      // is now to be replaced by this one.
+      const { turns } = putBack(state);
       return {
         ...state,
         phase: 'extracting',
         origin: null,
         retrying: null,
         turns: [
-          ...state.turns.slice(0, event.keep),
+          ...turns.slice(0, event.keep),
           {
             question: event.question,
             text: '',
@@ -254,8 +282,12 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
             cut: null,
           },
         ],
+        replaced: turns.slice(event.keep).filter(isAnswered),
         problem: null,
       };
+    }
+    case 'putBack':
+      return putBack(state);
     case 'models':
       return { ...state, models: event.models, modelId: event.modelId };
     case 'prompts':
@@ -342,6 +374,7 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
           usage: event.usage,
           ...(event.ending === undefined ? {} : { ending: event.ending }),
         })),
+        replaced: [],
       };
     case 'stopped':
       if (!isBusy(state)) return state;
@@ -354,6 +387,7 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         turns: updateLast(state.turns, (turn) =>
           turn.status === 'pending' ? { ...turn, status: 'stopped', usage: event.usage } : turn,
         ),
+        replaced: [],
       };
     case 'failed':
       return {
@@ -372,13 +406,22 @@ export function reducePanel(state: PanelState, event: PanelEvent): PanelState {
         ? { ...state, snapshot: null }
         : state;
     case 'citations': {
-      const turn = state.turns[event.index];
-      if (turn === undefined || !isAnswered(turn) || turn.text !== event.answer) return state;
-      const turns = [...state.turns];
-      turns[event.index] = { ...turn, citations: event.check };
-      return { ...state, turns };
+      // The turns being replaced are checked too: they may come back. The one
+      // that is to replace them has no answer yet.
+      const before = state.turns.length - 1;
+      if (state.replaced.length > 0 && event.index >= before) {
+        return { ...state, replaced: checked(state.replaced, event.index - before, event) };
+      }
+      const turns = checked(state.turns, event.index, event);
+      return turns === state.turns ? state : { ...state, turns };
     }
   }
+}
+
+/** The finished turns that the last one was to replace, back in its place. */
+function putBack(state: PanelState): PanelState {
+  if (state.replaced.length === 0) return state;
+  return { ...state, turns: [...state.turns.slice(0, -1), ...state.replaced], replaced: [] };
 }
 
 /**
@@ -391,6 +434,17 @@ function dropRun(turns: Turn[]): Turn[] {
   return updateLast(turns, (turn) =>
     turn.status === 'pending' ? { ...turn, text: '', reasoning: '', usage: null, cut: null } : turn,
   );
+}
+
+/** Turn `at` with the check of its quotes, if it still shows the answer that was checked. */
+function checked(
+  turns: Turn[],
+  at: number,
+  { answer, check }: Pick<Extract<PanelEvent, { type: 'citations' }>, 'answer' | 'check'>,
+): Turn[] {
+  const turn = turns[at];
+  if (turn === undefined || !isAnswered(turn) || turn.text !== answer) return turns;
+  return turns.with(at, { ...turn, citations: check });
 }
 
 function updateLast(turns: Turn[], change: (turn: Turn) => Turn): Turn[] {
