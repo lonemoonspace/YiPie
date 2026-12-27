@@ -12,13 +12,11 @@ import { TRUNCATION_NOTE } from '@/domain/prompt/messages';
 import { estimateTokens } from '@/domain/token-estimate';
 import {
   CUT_RETRY_STRATEGY,
-  createConversation,
-  toExchanges,
-  savedText,
-  toSnapshotMessages,
   type RunSetup,
   type StreamRequest,
-} from '@/features/panel/conversation';
+} from '@/features/panel/answer-turn';
+import { createConversation } from '@/features/panel/conversation';
+import { savedText, toExchanges, toSnapshotMessages } from '@/features/panel/saved-turns';
 import { INITIAL_PANEL_STATE, canAsk, reducePanel, type PanelEvent } from '@/features/panel/state';
 import type { ModelPick } from '@/features/panel/model-switcher';
 import type { ChatOutcome } from '@/platform/llm/client';
