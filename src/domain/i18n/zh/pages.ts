@@ -268,7 +268,7 @@ export const pages = {
   'panel.status.stoppedKept': '已停止，原来的回答没有变',
   'panel.status.error': '没有完成',
   'panel.status.retrying': '请求没有成功，{seconds} 秒后自动重试一次…',
-  'panel.truncated': '正文过长，只发送了开头部分。',
+  'panel.truncated': '内容过长，只发送了开头部分。',
   'panel.cut.budget': '正文约 {total} tokens，超出了预算：已按「{strategy}」保留约 {kept} tokens。',
   'panel.cut.assumed': '这个模型没有填写上下文窗口，按 {window} tokens 估算。',
   'panel.strategy.back': '截掉结尾',

@@ -659,6 +659,32 @@ describe('snapshot store: a save that fails or stops part way', () => {
     expect(conversations(world.base)).toEqual([snapshotKey('s2'), snapshotKey('s3')]);
   });
 
+  it('goes on saving, and deleting the rest, when one key can never be deleted (#79)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const world = createWorld();
+    const stuck = scripted(world.base, ({ kind, key }) =>
+      kind === 'remove' && key === snapshotKey('s1') ? 'fail' : 'write',
+    );
+    const snapshots = world.start(stuck.store);
+
+    for (const text of ['一', '二', '三', '四']) {
+      expect(await snapshots.save(1, PAGE, [answer(text)])).toEqual({
+        stored: true,
+        truncated: false,
+      });
+    }
+
+    expect(await snapshots.get(1, PAGE)).toMatchObject({ messages: [answer('四')] });
+    expect(indexOf(world.base).garbage).toEqual(['s1']);
+    expect(conversations(world.base)).toEqual([snapshotKey('s1'), snapshotKey('s4')]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.anything(),
+      'Could not delete a replaced conversation:',
+      expect.any(Error),
+    );
+    warn.mockRestore();
+  });
+
   it('first deletes what an earlier save left behind, so it cannot crowd out the new one', async () => {
     const big = (fill: string, times = 1) => [answer(fill.repeat(10_000 * times))];
     const one = byteSize({ pageKey: PAGE, messages: big('a'), updatedAt: 1_000, truncated: false });

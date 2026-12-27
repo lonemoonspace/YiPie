@@ -20,5 +20,7 @@ export const PageContext = z.strictObject({
   selection: z.string().check(z.maxLength(200_000)),
   /** The text was cut short (see `MAX_PAGE_TEXT_LENGTH` in platform/extract). */
   truncated: z.boolean(),
+  /** So was the selection, at the same length. */
+  selectionTruncated: z.boolean(),
 });
 export type PageContext = z.infer<typeof PageContext>;

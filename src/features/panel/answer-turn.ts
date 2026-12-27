@@ -138,8 +138,14 @@ export async function answerTurn(deps: AnswerDeps, turn: TurnToAnswer): Promise<
     return failed({ kind: 'extract', detail: messageOf(error) });
   }
   if (!current()) return overtaken;
-  if (onSelection && page.selection.trim() === '') return failed({ kind: 'empty-selection' });
-  if (!onSelection && page.text.trim() === '') return failed({ kind: 'empty-page' });
+  // What the turn is about. Extraction may have cut it at its own limit: the
+  // model is told (`pageContent`), and so is the user (`cutNote`).
+  const subject = onSelection
+    ? { text: page.selection, truncated: page.selectionTruncated }
+    : { text: page.text, truncated: page.truncated };
+  if (subject.text.trim() === '') {
+    return failed({ kind: onSelection ? 'empty-selection' : 'empty-page' });
+  }
 
   const strategy = turn.cut && setup.trimming === 'nothing' ? CUT_RETRY_STRATEGY : setup.trimming;
   const past = toHistoryMessages(turn.past);
@@ -147,7 +153,7 @@ export async function answerTurn(deps: AnswerDeps, turn: TurnToAnswer): Promise<
   const build = (content: string) =>
     conversationMessages(prompt, promptValues(page, content, language), past, question);
   const plan = planContent({
-    content: onSelection ? page.selection : pageContent(page),
+    content: pageContent(subject),
     strategy,
     contextWindow: config.contextWindow,
     measure: (content) => estimateMessages(build(content)),
@@ -169,7 +175,7 @@ export async function answerTurn(deps: AnswerDeps, turn: TurnToAnswer): Promise<
   deps.dispatch({
     type: 'requesting',
     origin: new URL(config.baseURL).origin,
-    cut: cutNote(plan, !onSelection && page.truncated),
+    cut: cutNote(plan, subject.truncated),
   });
 
   // One render per frame, however fast the tokens come.

@@ -862,6 +862,16 @@ describe('RPC dispatcher: what the panel reads and keeps', () => {
     );
   });
 
+  it('takes a conversation of any number of messages: the store keeps what fits (#79)', async () => {
+    const save = vi.fn(() => Promise.resolve({ stored: true, truncated: false }));
+    const { dispatch } = setup({ 'snapshot.save': save });
+    const rounds = Array.from({ length: 600 }, () => [{ role: 'user', content: '问' }, answer]);
+
+    expect(
+      await dispatch(request('snapshot.save', { messages: rounds.flat(), revision: 1 }), PANEL),
+    ).toMatchObject({ ok: true });
+  });
+
   it('refuses a conversation that is malformed or empty', async () => {
     const save = vi.fn(() => Promise.resolve({ stored: true, truncated: false }));
     const { dispatch } = setup({ 'snapshot.save': save });

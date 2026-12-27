@@ -91,8 +91,8 @@ function copyOf(doc: Document): Document {
 }
 
 /**
- * The page as the panel gets it: the extracted text, cut at `limit`, and the
- * text selected when the panel was opened.
+ * The page as the panel gets it: the extracted text and the text selected
+ * when the panel was opened, each cut at `limit`.
  */
 export function extractPage(
   doc: Document,
@@ -100,13 +100,13 @@ export function extractPage(
   selection = '',
 ): PageContext {
   const { title, lang, text } = extractText(doc);
-  const truncated = text.length > limit;
   return {
     title: title.slice(0, MAX_TITLE_LENGTH),
     url: doc.URL.slice(0, MAX_URL_LENGTH),
     lang: lang.slice(0, MAX_LANG_LENGTH),
-    text: truncated ? text.slice(0, limit) : text,
+    text: text.slice(0, limit),
     selection: selection.slice(0, limit),
-    truncated,
+    truncated: text.length > limit,
+    selectionTruncated: selection.length > limit,
   };
 }

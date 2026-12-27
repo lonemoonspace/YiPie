@@ -42,6 +42,7 @@ const page: PageContext = {
   text: '页面正文。',
   selection: '',
   truncated: false,
+  selectionTruncated: false,
 };
 
 const reported: Usage = { promptTokens: 321, completionTokens: 45, totalTokens: 366 };
@@ -1586,6 +1587,30 @@ describe('conversation: the budget', () => {
 
     expect(h.state().turns[0]?.cut).toEqual({ kind: 'extraction' });
     expect(h.sent(0)[1]?.content.endsWith(TRUNCATION_NOTE)).toBe(true);
+  });
+
+  it('notes a selection that extraction cut, and only when it is about the selection (#79)', async () => {
+    const cut = { ...page, selection: '选中的开头', selectionTruncated: true };
+    const h = harness({ page: cut, scripts: [answer('总结')] });
+    await h.conversation.open('selection');
+    await settle();
+
+    expect(h.state().turns[0]?.cut).toEqual({ kind: 'extraction' });
+    expect(h.sent(0)[1]?.content).toBe(`正文：选中的开头\n\n${TRUNCATION_NOTE}`);
+
+    const onPage = harness({ page: cut, scripts: [answer('总结')] });
+    await onPage.conversation.open();
+    await settle();
+    expect(onPage.state().turns[0]?.cut).toBeNull();
+    // A long page is no reason to say so of a selection sent whole.
+    const whole = harness({
+      page: { ...page, selection: '选中的一句', truncated: true },
+      scripts: [answer('总结')],
+    });
+    await whole.conversation.open('selection');
+    await settle();
+    expect(whole.state().turns[0]?.cut).toBeNull();
+    expect(whole.sent(0)[1]?.content).toBe('正文：选中的一句');
   });
 
   it('sends nothing when the conversation alone fills the window', async () => {

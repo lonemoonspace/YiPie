@@ -134,15 +134,30 @@ export function createSnapshotStore(
   const find = (entries: readonly SnapshotIndexEntry[], tabId: number, pageKey: string) =>
     entries.find((entry) => entry.tabId === tabId && entry.pageKey === pageKey);
 
-  /** Deletes the keys listed as garbage, then the listing. Inside a queued task. */
+  /**
+   * Deletes the keys listed as garbage, then the listing. Inside a queued
+   * task. It never fails: a key that cannot be deleted stays listed for the
+   * next time, and holds up neither the other keys nor a save (#79).
+   */
   const collect = async () => {
-    const { garbage } = (await index.read()).value;
-    if (garbage.length === 0) return;
-    for (const id of garbage) await conversation(id).removeUnqueued();
-    await index.updateUnqueued((current) => ({
-      ...current,
-      garbage: current.garbage.filter((id) => !garbage.includes(id)),
-    }));
+    try {
+      const deleted = new Set<string>();
+      for (const id of (await index.read()).value.garbage) {
+        await conversation(id)
+          .removeUnqueued()
+          .then(
+            () => deleted.add(id),
+            (error: unknown) => logger.warn('Could not delete a replaced conversation:', error),
+          );
+      }
+      if (deleted.size === 0) return;
+      await index.updateUnqueued((current) => ({
+        ...current,
+        garbage: current.garbage.filter((id) => !deleted.has(id)),
+      }));
+    } catch (error) {
+      logger.warn('Could not clean up replaced conversations:', error);
+    }
   };
 
   return {
@@ -251,12 +266,12 @@ export function createSnapshotStore(
         } catch (error) {
           // Not saved, and nothing that was saved before has been touched.
           // The new key goes now, or with the next save if this fails too.
-          await collect().catch(() => undefined);
+          await collect();
           throw error;
         }
         // Saved, whatever happens here: what cannot be deleted now is still
         // listed, and goes with the next save.
-        await collect().catch(() => undefined);
+        await collect();
         return { stored: true, truncated: fitted.snapshot.truncated };
       });
     },
