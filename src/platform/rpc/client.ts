@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { describeIssues } from '@/contract/issues';
 import {
   RPC_CHANNEL,
   RPC_METHODS,
@@ -34,7 +35,14 @@ export async function callRpc<M extends RpcMethod>(
   input: RpcInput<M>,
   transport: Transport = runtimeTransport,
 ): Promise<RpcOutput<M>> {
-  const reply = RpcReply.parse(await transport({ channel: RPC_CHANNEL, method, input }));
+  const parsed = RpcReply.safeParse(await transport({ channel: RPC_CHANNEL, method, input }));
+  // Nobody answered, or something that is not a reply of ours did.
+  if (!parsed.success) throw new Error(`The background did not answer ${method}.`);
+  const reply = parsed.data;
   if (!reply.ok) throw new RpcError(reply.error.code, reply.error.message);
-  return RPC_METHODS[method].output.parse(reply.value) as RpcOutput<M>;
+  const value = RPC_METHODS[method].output.safeParse(reply.value);
+  if (!value.success) {
+    throw new Error(`Unexpected answer to ${method}: ${describeIssues(value.error).join('; ')}`);
+  }
+  return value.data as RpcOutput<M>;
 }

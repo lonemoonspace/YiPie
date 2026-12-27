@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from '@/contract/storage';
 import { createRepo, type ReadResult, type UpdateResult } from './repo';
 import type { Queue } from './tx';
@@ -10,7 +10,7 @@ export interface ListDefinition<T extends { id: string }> {
   /** Schema version written into the envelope. */
   version: number;
   /** One row. A row that fails it is set aside, never used and never changed. */
-  row: z.ZodType<T>;
+  row: z.ZodMiniType<T>;
   /** Rows shown when the key is missing or unreadable as a whole; fresh objects each call. */
   defaults: () => T[];
   /** As on `RecordDefinition`: turns the whole stored list of an older version into the current shape. */
@@ -87,7 +87,7 @@ export function createListRepo<T extends { id: string }>(
 /** Sorts stored rows into the ones `row` reads and the ones set aside. */
 export function splitRows<T extends { id: string }>(
   rows: readonly unknown[],
-  row: z.ZodType<T>,
+  row: z.ZodMiniType<T>,
 ): Rows<T> {
   const items: T[] = [];
   const unrecognized: unknown[] = [];

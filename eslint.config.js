@@ -149,6 +149,18 @@ const contentScriptImports = {
   ],
 };
 
+// One build of zod (§9): the schemas use `zod/mini`. The full one costs 60 kB
+// more in the service worker alone, and a single import brings it all back.
+const zodMiniOnly = {
+  paths: [
+    {
+      name: 'zod',
+      message:
+        "用 zod/mini：import * as z from 'zod/mini'。完整的 zod 会让 SW 多出约 60 kB（§9）。",
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -219,6 +231,10 @@ export default tseslint.config(
     // Replaces the rules above for these files; the React restriction is part of it.
     files: contentScriptFiles,
     rules: { '@typescript-eslint/no-restricted-imports': ['error', contentScriptImports] },
+  },
+  {
+    files: ['**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', zodMiniOnly] },
   },
   {
     files: ['scripts/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts', '*.config.ts'],

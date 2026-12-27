@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
-import type { z } from 'zod';
+import * as z from 'zod/mini';
+import { describeIssues } from '@/contract/issues';
 import {
   RPC_METHODS,
   RpcRequest,
@@ -106,7 +107,7 @@ export function createDispatcher(
     }
 
     const input = definition.input.safeParse(request.data.input);
-    if (!input.success) return failure('bad-request', describe(input.error));
+    if (!input.success) return failure('bad-request', messageOf(input.error));
 
     // Fail closed: a request that arrives during start-up waits here, and none
     // is served if the browser will not restrict storage.local.
@@ -166,15 +167,8 @@ function originOf(sender: SenderLike): string {
   }
 }
 
+/** What the caller, and in the end the user, reads. A schema's own error message is a page of JSON. */
 function messageOf(error: unknown): string {
+  if (error instanceof z.core.$ZodError) return describeIssues(error).join('; ');
   return error instanceof Error ? error.message : String(error);
-}
-
-function describe(error: z.ZodError): string {
-  return error.issues
-    .map((issue) => {
-      const path = issue.path.map(String).join('.');
-      return path ? `${path}: ${issue.message}` : issue.message;
-    })
-    .join('; ');
 }

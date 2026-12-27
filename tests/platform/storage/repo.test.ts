@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from '@/contract/storage';
 import { readQuarantine } from '@/platform/storage/quarantine';
 import { createRepo, ReadOnlyRecordError, type RecordDefinition } from '@/platform/storage/repo';
@@ -9,8 +9,8 @@ import { createMemoryStore } from '../../helpers/memory-store';
 const KEY: StorageKey = 'local:sample';
 
 const Sample = z.looseObject({
-  count: z.number().int().default(0),
-  label: z.string().default('none'),
+  count: z._default(z.int(), 0),
+  label: z._default(z.string(), 'none'),
 });
 type Sample = z.infer<typeof Sample>;
 
@@ -68,7 +68,7 @@ describe('repo reads', () => {
     expect(result.status).toBe('invalid');
     if (result.status !== 'invalid') return;
     expect(result.reason).toBe('schema-mismatch');
-    expect(result.issues.join(' ')).toContain('count');
+    expect(result.issues).toEqual(['count: expected number']);
   });
 
   it('fills defaults for fields added later and keeps fields it does not know', async () => {

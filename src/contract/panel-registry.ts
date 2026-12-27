@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { PANEL_MODES } from './rpc-wire';
 import type { StorageKey } from './storage';
 
@@ -25,7 +25,7 @@ export const PanelEntry = z.object({
   nonce: z.string(),
   issuedAt: z.number(),
   /** `documentId` of the panel that presented the nonce, once one has. */
-  attachedDocument: z.string().nullable(),
+  attachedDocument: z.nullable(z.string()),
   /**
    * The page the panel was mounted on (`domain/page-key`), from the tab URL
    * the browser reported with our content script's request: the conversation
@@ -33,7 +33,7 @@ export const PanelEntry = z.object({
    */
   pageKey: z.string(),
   /** What the panel works on: the page, or the selection (§4.6). */
-  mode: z.enum(PANEL_MODES).default('page'),
+  mode: z._default(z.enum(PANEL_MODES), 'page'),
 });
 export type PanelEntry = z.infer<typeof PanelEntry>;
 

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from './storage';
 
 export const MODEL_CONFIGS_KEY = 'local:model-configs' satisfies StorageKey;
@@ -54,17 +54,19 @@ export function isForbiddenHeaderName(name: string): boolean {
  * rather than saved as if it would be sent. Stored data is read with the
  * plain `HeaderMap`: such a header there is harmless, the browser drops it.
  */
-const HeaderMapInput = HeaderMap.superRefine((headers, context) => {
-  for (const name of Object.keys(headers)) {
-    if (isForbiddenHeaderName(name)) {
-      context.addIssue({
-        code: 'custom',
-        path: [name],
-        message: `Browsers do not let extensions set the ${name} header.`,
-      });
+const HeaderMapInput = HeaderMap.check(
+  z.superRefine((headers, context) => {
+    for (const name of Object.keys(headers)) {
+      if (isForbiddenHeaderName(name)) {
+        context.addIssue({
+          code: 'custom',
+          path: [name],
+          message: `Browsers do not let extensions set the ${name} header.`,
+        });
+      }
     }
-  }
-});
+  }),
+);
 
 /**
  * JSON merged into the request body, for parameters some services need
@@ -81,17 +83,22 @@ export const RESERVED_BODY_KEYS: readonly string[] = ['model', 'messages', 'stre
  * refused rather than saved as if it would be sent. Stored data is read with
  * the plain `ExtraBody`; the request leaves such a field out.
  */
-const ExtraBodyInput = ExtraBody.superRefine((body, context) => {
-  for (const key of Object.keys(body)) {
-    if (RESERVED_BODY_KEYS.includes(key)) {
-      context.addIssue({
-        code: 'custom',
-        path: [key],
-        message: `The request sets ${key} itself; extra body fields cannot replace it.`,
-      });
+const ExtraBodyInput = ExtraBody.check(
+  z.superRefine((body, context) => {
+    for (const key of Object.keys(body)) {
+      if (RESERVED_BODY_KEYS.includes(key)) {
+        context.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `The request sets ${key} itself; extra body fields cannot replace it.`,
+        });
+      }
     }
-  }
-});
+  }),
+);
+
+/** Tokens the model accepts, or null when the user did not say. */
+const ContextWindow = z.nullable(z.int().check(z.positive()));
 
 /**
  * One OpenAI-compatible endpoint (D1): base URL, key and model name, plus the
@@ -103,25 +110,25 @@ const ExtraBodyInput = ExtraBody.superRefine((body, context) => {
  * through, so adding a field needs no version bump.
  */
 export const ModelConfig = z.looseObject({
-  id: z.string().min(1),
+  id: z.string().check(z.minLength(1)),
   /** Shown in the UI; empty means "use the model name". */
-  name: z.string().default(''),
+  name: z._default(z.string(), ''),
   baseURL: BaseURL,
   /** Empty for servers that take no key, such as a local Ollama. */
-  apiKey: z.string().default(''),
-  model: z.string().min(1),
+  apiKey: z._default(z.string(), ''),
+  model: z.string().check(z.minLength(1)),
   /**
    * Other model names of the same service, offered in the panel's model menu
    * next to `model`; picking one there makes it `model`. Empty: the menu
    * offers this configuration by its name alone, as before.
    */
-  menuModels: z.array(z.string()).default([]),
-  headers: HeaderMap.default({}),
-  extraBody: ExtraBody.default({}),
-  /** Tokens the model accepts. Used only for budgeting; never sent. */
-  contextWindow: z.number().int().positive().nullable().default(null),
+  menuModels: z._default(z.array(z.string()), []),
+  headers: z._default(HeaderMap, {}),
+  extraBody: z._default(ExtraBody, {}),
+  /** Used only for budgeting; never sent. */
+  contextWindow: z._default(ContextWindow, null),
   /** Ask for `usage` in the stream (`stream_options.include_usage`). */
-  streamUsage: z.boolean().default(true),
+  streamUsage: z._default(z.boolean(), true),
 });
 export type ModelConfig = z.infer<typeof ModelConfig>;
 
@@ -131,23 +138,26 @@ export type ModelConfigList = z.infer<typeof ModelConfigList>;
 /** Most names one configuration's menu may hold. */
 export const MAX_MENU_MODELS = 50;
 
+/** A model name as the settings page submits it: tidied, never empty. */
+const ModelName = z.string().check(z.trim(), z.minLength(1));
+
 /** `menuModels` as the settings page submits it: names, each once, none empty. */
-const MenuModels = z
-  .array(z.string().trim().min(1))
-  .max(MAX_MENU_MODELS)
-  .refine((names) => new Set(names).size === names.length, 'Each model name only once.');
+const MenuModels = z.array(ModelName).check(
+  z.maxLength(MAX_MENU_MODELS),
+  z.refine((names) => new Set(names).size === names.length, 'Each model name only once.'),
+);
 
 /** What the settings page submits to create a configuration; the id is assigned on save. */
 export const ModelConfigDraft = z.strictObject({
-  name: z.string().default(''),
+  name: z._default(z.string(), ''),
   baseURL: BaseURL,
-  apiKey: z.string().default(''),
-  model: z.string().trim().min(1),
-  menuModels: MenuModels.default([]),
-  headers: HeaderMapInput.default({}),
-  extraBody: ExtraBodyInput.default({}),
-  contextWindow: z.number().int().positive().nullable().default(null),
-  streamUsage: z.boolean().default(true),
+  apiKey: z._default(z.string(), ''),
+  model: ModelName,
+  menuModels: z._default(MenuModels, []),
+  headers: z._default(HeaderMapInput, {}),
+  extraBody: z._default(ExtraBodyInput, {}),
+  contextWindow: z._default(ContextWindow, null),
+  streamUsage: z._default(z.boolean(), true),
 });
 export type ModelConfigDraft = z.input<typeof ModelConfigDraft>;
 
@@ -156,15 +166,15 @@ export type ModelConfigDraft = z.input<typeof ModelConfigDraft>;
  * default, for the reason given on `GeneralSettingsPatch`.
  */
 export const ModelConfigPatch = z.strictObject({
-  name: z.string().optional(),
-  baseURL: BaseURL.optional(),
-  apiKey: z.string().optional(),
-  model: z.string().trim().min(1).optional(),
-  menuModels: MenuModels.optional(),
-  headers: HeaderMapInput.optional(),
-  extraBody: ExtraBodyInput.optional(),
-  contextWindow: z.number().int().positive().nullable().optional(),
-  streamUsage: z.boolean().optional(),
+  name: z.optional(z.string()),
+  baseURL: z.optional(BaseURL),
+  apiKey: z.optional(z.string()),
+  model: z.optional(ModelName),
+  menuModels: z.optional(MenuModels),
+  headers: z.optional(HeaderMapInput),
+  extraBody: z.optional(ExtraBodyInput),
+  contextWindow: z.optional(ContextWindow),
+  streamUsage: z.optional(z.boolean()),
 });
 export type ModelConfigPatch = z.infer<typeof ModelConfigPatch>;
 

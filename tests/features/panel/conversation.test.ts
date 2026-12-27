@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { PageContext } from '@/contract/page-context';
 import type { PanelModelConfig, SnapshotView } from '@/contract/rpc';
 import { SNAPSHOT_MESSAGE_LENGTH, SNAPSHOT_PAGE_BYTES, SnapshotMessage } from '@/contract/snapshot';

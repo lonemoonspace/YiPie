@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from './storage';
 
 export const SELECTION_KEY = 'local:selection' satisfies StorageKey;
@@ -10,8 +10,8 @@ export const SELECTION_VERSION = 1;
  * (domain/list-mutations `effectiveDefault`), so a stale id is harmless.
  */
 export const Selection = z.looseObject({
-  defaultModelId: z.string().nullable().default(null),
-  defaultPromptId: z.string().nullable().default(null),
+  defaultModelId: z._default(z.nullable(z.string()), null),
+  defaultPromptId: z._default(z.nullable(z.string()), null),
 });
 export type Selection = z.infer<typeof Selection>;
 

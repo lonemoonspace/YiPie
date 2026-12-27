@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { categorize, evaluateBundle, leakedMessages } from '../../scripts/lib/bundle-budget';
+import {
+  budgetLines,
+  categorize,
+  evaluateBundle,
+  leakedMessages,
+} from '../../scripts/lib/bundle-budget';
 
 describe('categorize', () => {
   it.each([
@@ -51,6 +56,33 @@ describe('evaluateBundle', () => {
 
     expect(report.violations).toHaveLength(2);
     expect(report.violations.join('\n')).toMatch(/background[\s\S]*total/);
+  });
+
+  it('says how much of each budget is left', () => {
+    const { budgets } = evaluateBundle(
+      [
+        { path: 'background.js', size: 88_340 },
+        { path: 'injected.js', size: 101_000 },
+      ],
+      {
+        background: 110_000,
+        contentScript: 100_000,
+        sharedChunks: 1,
+        panelEntry: 1,
+        total: 900_000,
+      },
+    );
+
+    expect(budgets[0]).toEqual({
+      name: 'background',
+      size: 88_340,
+      budget: 110_000,
+      left: 21_660,
+    });
+    expect(budgetLines(budgets.slice(0, 2))).toEqual([
+      'background     88.34 kB / 110.00 kB  80%  剩 21.66 kB',
+      'contentScript 101.00 kB / 100.00 kB 101%  剩 -1.00 kB',
+    ]);
   });
 });
 

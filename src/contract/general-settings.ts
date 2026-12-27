@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { LOCALES } from './rpc-wire';
 import type { StorageKey } from './storage';
 
@@ -63,18 +63,18 @@ export const GENERAL_SETTINGS_VERSION = 1;
  * removing or redefining one does.
  */
 export const GeneralSettings = z.looseObject({
-  theme: Theme.default('system'),
-  logLevel: LogLevel.default('info'),
+  theme: z._default(Theme, 'system'),
+  logLevel: z._default(LogLevel, 'info'),
   /** Keeps the start of the page, as phase 1 and 2 always did. */
-  trimming: TrimmingStrategy.default('back'),
-  fontSize: FontSize.default('medium'),
-  answerLanguage: AnswerLanguage.default('interface'),
-  interfaceLanguage: InterfaceLanguage.default('auto'),
+  trimming: z._default(TrimmingStrategy, 'back'),
+  fontSize: z._default(FontSize, 'medium'),
+  answerLanguage: z._default(AnswerLanguage, 'interface'),
+  interfaceLanguage: z._default(InterfaceLanguage, 'auto'),
   /**
    * Opening the panel on a page without a saved conversation summarizes it
    * right away; off, the panel waits for the user to ask.
    */
-  autoSummarize: z.boolean().default(true),
+  autoSummarize: z._default(z.boolean(), true),
 });
 export type GeneralSettings = z.infer<typeof GeneralSettings>;
 
@@ -84,16 +84,16 @@ export function defaultGeneralSettings(): GeneralSettings {
 
 /**
  * A patch names only the fields it changes and carries no defaults.
- * `GeneralSettings.partial()` would keep the defaults and silently reset every
+ * `z.partial(GeneralSettings)` would keep the defaults and silently reset every
  * field the patch left out — the phase-0 prototype shipped exactly that bug.
  */
 export const GeneralSettingsPatch = z.strictObject({
-  theme: Theme.optional(),
-  logLevel: LogLevel.optional(),
-  trimming: TrimmingStrategy.optional(),
-  fontSize: FontSize.optional(),
-  answerLanguage: AnswerLanguage.optional(),
-  interfaceLanguage: InterfaceLanguage.optional(),
-  autoSummarize: z.boolean().optional(),
+  theme: z.optional(Theme),
+  logLevel: z.optional(LogLevel),
+  trimming: z.optional(TrimmingStrategy),
+  fontSize: z.optional(FontSize),
+  answerLanguage: z.optional(AnswerLanguage),
+  interfaceLanguage: z.optional(InterfaceLanguage),
+  autoSummarize: z.optional(z.boolean()),
 });
 export type GeneralSettingsPatch = z.infer<typeof GeneralSettingsPatch>;

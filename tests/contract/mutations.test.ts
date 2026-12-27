@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { MoveInput, RemoveInput, SetDefaultInput, updateInput } from '@/contract/mutations';
 
 describe('list change inputs', () => {
@@ -15,7 +15,7 @@ describe('list change inputs', () => {
   });
 
   it('carry an update as an id plus the patch, and nothing more', () => {
-    const UpdateName = updateInput(z.strictObject({ name: z.string().optional() }));
+    const UpdateName = updateInput(z.strictObject({ name: z.optional(z.string()) }));
     expect(UpdateName.parse({ id: 'a', patch: { name: 'x' } })).toEqual({
       id: 'a',
       patch: { name: 'x' },

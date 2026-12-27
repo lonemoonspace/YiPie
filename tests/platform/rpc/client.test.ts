@@ -44,11 +44,18 @@ describe('callRpc', () => {
     await expect(call).rejects.toMatchObject({ code: 'forbidden', message: 'no' });
   });
 
-  it('rejects a reply that does not follow the contract', async () => {
-    await expect(callRpc('settings.get', {}, () => Promise.resolve(undefined))).rejects.toThrow();
+  it('says in a sentence that nobody answered, or that the answer makes no sense', async () => {
+    // The settings page and the panel show these words, not a schema's JSON.
+    await expect(callRpc('settings.get', {}, () => Promise.resolve(undefined))).rejects.toThrow(
+      /^The background did not answer settings\.get\.$/,
+    );
     await expect(
-      callRpc('settings.get', {}, () => Promise.resolve({ ok: true, value: { status: 'ok' } })),
-    ).rejects.toThrow();
+      callRpc('settings.get', {}, () =>
+        Promise.resolve({ ok: true, value: { ...view, status: 'odd', readOnly: 1 } }),
+      ),
+    ).rejects.toThrow(
+      /^Unexpected answer to settings\.get: status: expected ok \| missing \| invalid; readOnly: expected boolean$/,
+    );
   });
 
   it('round-trips through the dispatcher', async () => {

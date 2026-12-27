@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from './storage';
 
 /*
@@ -20,7 +20,7 @@ import type { StorageKey } from './storage';
  * here: a format change needs no upgrade.
  */
 
-const Count = z.number().int().nonnegative();
+const Count = z.int().check(z.nonnegative());
 
 /**
  * Tokens one answer used: what the service reported, or, when it reported
@@ -30,9 +30,9 @@ const Count = z.number().int().nonnegative();
 export const TurnUsage = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('service'),
-    input: Count.nullable(),
-    output: Count.nullable(),
-    total: Count.nullable(),
+    input: z.nullable(Count),
+    output: z.nullable(Count),
+    total: z.nullable(Count),
   }),
   z.object({ source: z.literal('estimate'), input: Count, output: Count }),
 ]);
@@ -41,15 +41,17 @@ export type TurnUsage = z.infer<typeof TurnUsage>;
 /** The longest message a snapshot keeps, in characters; the panel cuts longer ones. */
 export const SNAPSHOT_MESSAGE_LENGTH = 200_000;
 
+const MessageText = z.string().check(z.maxLength(SNAPSHOT_MESSAGE_LENGTH));
+
 export const SnapshotMessage = z.discriminatedUnion('role', [
   /** A follow-up question. */
-  z.object({ role: z.literal('user'), content: z.string().max(SNAPSHOT_MESSAGE_LENGTH) }),
+  z.object({ role: z.literal('user'), content: MessageText }),
   z.object({
     role: z.literal('assistant'),
-    content: z.string().max(SNAPSHOT_MESSAGE_LENGTH),
+    content: MessageText,
     /** The user stopped the answer before it was complete. */
     stopped: z.boolean(),
-    usage: TurnUsage.nullable(),
+    usage: z.nullable(TurnUsage),
   }),
 ]);
 export type SnapshotMessage = z.infer<typeof SnapshotMessage>;
@@ -80,8 +82,8 @@ export const SnapshotIndexEntry = z.object({
    * new key and then points the entry at it, and ids are never reused: what
    * an entry points at is always a whole conversation, written for it.
    */
-  id: z.string().min(1),
-  tabId: z.number().int(),
+  id: z.string().check(z.minLength(1)),
+  tabId: z.int(),
   pageKey: z.string(),
   /** When the conversation was last saved or restored: eviction goes by it. */
   usedAt: z.number(),
@@ -96,8 +98,8 @@ export const SnapshotIndexEntry = z.object({
    * whatever order they come in; a save from a panel no longer attached in
    * the tab is ignored too (PR #4 review).
    */
-  documentId: z.string().default(''),
-  revision: Count.default(0),
+  documentId: z._default(z.string(), ''),
+  revision: z._default(Count, 0),
 });
 export type SnapshotIndexEntry = z.infer<typeof SnapshotIndexEntry>;
 
@@ -110,7 +112,7 @@ export const SnapshotIndex = z.object({
    * here in the same write that unhooks it from its entry, so the index knows
    * of every stored key. They are deleted right after, or by the next save.
    */
-  garbage: z.array(z.string().min(1)),
+  garbage: z.array(z.string().check(z.minLength(1))),
 });
 export type SnapshotIndex = z.infer<typeof SnapshotIndex>;
 

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { BackedUpKey, BackupsView } from './backups';
 import { ConfigImport } from './config-transfer';
 import {
@@ -30,8 +30,8 @@ import { SnapshotMessage } from './snapshot';
 export type CallerKind = 'options' | 'panel' | 'content';
 
 export interface MethodDefinition {
-  input: z.ZodType;
-  output: z.ZodType;
+  input: z.ZodMiniType;
+  output: z.ZodMiniType;
   /** Who may call the method. Anyone not listed is refused (docs/development-plan.md §8). */
   callers: readonly CallerKind[];
   /**
@@ -82,14 +82,14 @@ export type GeneralSettingsView = z.infer<typeof GeneralSettingsView>;
  * it, with everything the settings page shows about it. Every judgement is
  * made here, so the page only renders (docs/development-plan.md §4.3).
  */
-function listView<Item extends z.ZodType>(item: Item) {
+function listView<Item extends z.ZodMiniType>(item: Item) {
   return z.object({
     /** The rows this version can read, in order. */
     items: z.array(item),
     /** The item in use: the chosen default, or the first item; null only when there is none. */
-    defaultId: z.string().nullable(),
+    defaultId: z.nullable(z.string()),
     /** Rows this version cannot read. Kept and written back unchanged, never shown. */
-    unrecognized: z.number().int().nonnegative(),
+    unrecognized: z.int().check(z.nonnegative()),
     /** How the list read; with `invalid`, `items` holds the defaults. */
     status: ReadStatus,
     /** Written by a newer version of the extension: shown, but changes are refused. */
@@ -136,7 +136,7 @@ export const PanelModelConfig = z.object({
   model: z.string(),
   headers: HeaderMap,
   extraBody: ExtraBody,
-  contextWindow: z.number().int().positive().nullable(),
+  contextWindow: z.nullable(z.int().check(z.positive())),
   streamUsage: z.boolean(),
 });
 export type PanelModelConfig = z.infer<typeof PanelModelConfig>;
@@ -149,7 +149,7 @@ export type PanelModelConfig = z.infer<typeof PanelModelConfig>;
  */
 export const PanelModelsView = z.object({
   choices: z.array(ModelChoice),
-  current: PanelModelConfig.nullable(),
+  current: z.nullable(PanelModelConfig),
 });
 export type PanelModelsView = z.infer<typeof PanelModelsView>;
 
@@ -251,7 +251,9 @@ export const RPC_METHODS = {
   // With `model`, the configuration's model name changes to it too, one of
   // the names its menu offers and nothing else.
   'models.choose': {
-    input: SetDefaultInput.extend({ model: z.string().min(1).max(200).optional() }),
+    input: z.extend(SetDefaultInput, {
+      model: z.optional(z.string().check(z.minLength(1), z.maxLength(200))),
+    }),
     output: PanelModelsView,
     callers: ['panel'],
   },
@@ -318,7 +320,10 @@ export const RPC_METHODS = {
   },
   // Deleting a backup is the user's explicit action (docs/development-plan.md §7).
   'backups.remove': {
-    input: z.strictObject({ key: BackedUpKey, at: z.string().min(1).max(100) }),
+    input: z.strictObject({
+      key: BackedUpKey,
+      at: z.string().check(z.minLength(1), z.maxLength(100)),
+    }),
     output: BackupsView,
     callers: ['options'],
   },
@@ -328,7 +333,7 @@ export const RPC_METHODS = {
   // closes the panel once the document is another page (§4.4, detail 12).
   // `mode` says what the trigger asked for: the page, or the selection.
   'content.hello': {
-    input: z.strictObject({ mode: z.enum(PANEL_MODES).optional() }),
+    input: z.strictObject({ mode: z.optional(z.enum(PANEL_MODES)) }),
     // The theme and the language let the shell around the panel match it.
     output: z.object({ nonce: z.string(), pageKey: z.string(), theme: Theme, locale: Locale }),
     callers: ['content'],
@@ -336,8 +341,8 @@ export const RPC_METHODS = {
   // A panel proves it was mounted by our content script in the same tab, and
   // learns what it works on.
   'panel.attach': {
-    input: z.strictObject({ nonce: z.string().min(1).max(100) }),
-    output: z.object({ tabId: z.number().int(), mode: z.enum(PANEL_MODES) }),
+    input: z.strictObject({ nonce: z.string().check(z.minLength(1), z.maxLength(100)) }),
+    output: z.object({ tabId: z.int(), mode: z.enum(PANEL_MODES) }),
     callers: ['panel'],
     beforeAttach: true,
   },
@@ -350,7 +355,9 @@ export const RPC_METHODS = {
   // Finds a quote of an answer in the panel's page, scrolls to it and
   // highlights it (docs/development-plan.md §4.6).
   'page.locate': {
-    input: z.strictObject({ quote: z.string().trim().min(1).max(1_000) }),
+    input: z.strictObject({
+      quote: z.string().check(z.trim(), z.minLength(1), z.maxLength(1_000)),
+    }),
     output: z.object({ found: z.boolean() }),
     callers: ['panel'],
   },
@@ -368,8 +375,8 @@ export const RPC_METHODS = {
   // started over, so nothing is restored for the page any more.
   'snapshot.save': {
     input: z.strictObject({
-      messages: z.array(SnapshotMessage).max(1_000),
-      revision: z.number().int().nonnegative(),
+      messages: z.array(SnapshotMessage).check(z.maxLength(1_000)),
+      revision: z.int().check(z.nonnegative()),
     }),
     output: z.object({ stored: z.boolean(), truncated: z.boolean() }),
     callers: ['panel'],

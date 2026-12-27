@@ -4,9 +4,9 @@
  * matching WXT's build output.
  */
 export const BUDGETS = {
-  background: 150_000,
+  background: 110_000,
   contentScript: 100_000,
-  sharedChunks: 450_000,
+  sharedChunks: 390_000,
   panelEntry: 150_000,
   total: 900_000,
 };
@@ -22,8 +22,17 @@ export interface BuiltFile {
   size: number;
 }
 
+export interface BudgetUse {
+  name: BudgetName;
+  size: number;
+  budget: number;
+  /** What may still be added; negative once the budget is exceeded. */
+  left: number;
+}
+
 export interface BundleReport {
   totals: Record<Category | 'total', number>;
+  budgets: BudgetUse[];
   violations: string[];
 }
 
@@ -57,11 +66,26 @@ export function evaluateBundle(
     totals.total += file.size;
   }
 
-  const violations = (Object.keys(budgets) as BudgetName[])
-    .filter((name) => totals[name] > budgets[name])
-    .map((name) => `${name}：${formatKb(totals[name])}，超出预算 ${formatKb(budgets[name])}`);
+  const uses = (Object.keys(budgets) as BudgetName[]).map((name) => ({
+    name,
+    size: totals[name],
+    budget: budgets[name],
+    left: budgets[name] - totals[name],
+  }));
+  const violations = uses
+    .filter(({ left }) => left < 0)
+    .map(({ name, size, budget }) => `${name}：${formatKb(size)}，超出预算 ${formatKb(budget)}`);
 
-  return { totals, violations };
+  return { totals, budgets: uses, violations };
+}
+
+/** One line per budget: how much of it is used and what is left. */
+export function budgetLines(uses: readonly BudgetUse[]): string[] {
+  return uses.map(({ name, size, budget, left }) => {
+    const used = `${formatKb(size).padStart(9)} / ${formatKb(budget).padStart(9)}`;
+    const share = `${Math.round((size / budget) * 100)}%`.padStart(4);
+    return `${name.padEnd(13)} ${used} ${share}  剩 ${formatKb(left)}`;
+  });
 }
 
 export function formatKb(bytes: number): string {

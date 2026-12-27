@@ -199,9 +199,23 @@ describe('RPC dispatcher', () => {
     const lying = setup({
       'settings.get': () => Promise.resolve({ ...view, status: 'weird' } as never),
     });
-    expect(await lying.dispatch(request('settings.get'), OPTIONS)).toMatchObject({
+    expect(await lying.dispatch(request('settings.get'), OPTIONS)).toEqual({
       ok: false,
-      error: { code: 'internal' },
+      error: { code: 'internal', message: 'status: expected ok | missing | invalid' },
+    });
+  });
+
+  it('says what is wrong with the input, field by field', async () => {
+    const { dispatch } = setup();
+
+    expect(
+      await dispatch(request('settings.patch', { theme: 'neon', autoSummarize: 1 }), OPTIONS),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: 'bad-request',
+        message: 'theme: expected system | light | dark; autoSummarize: expected boolean',
+      },
     });
   });
 });
