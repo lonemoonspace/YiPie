@@ -5,7 +5,8 @@
 //   YIPIE_EVAL_BASE_URL     OpenAI-compatible base URL (required)
 //   YIPIE_EVAL_MODELS       model names, comma-separated (required)
 //   YIPIE_EVAL_API_KEY      API key (leave out for a local service)
-//   YIPIE_EVAL_PROMPTS      built-in prompt ids to try (default: all three)
+//   YIPIE_EVAL_PROMPTS      built-in prompt ids to try (default: all three and
+//                           builtin-auto, the one that picks its own format)
 //   YIPIE_EVAL_PROMPT_FILE  JSON of other prompts to try instead, as
 //                           { "zh-Hans": [{ id, name, system, user }], "en": [...] }
 //                           (scripts/eval/baseline-v0.2.1.json holds v0.2.1's)
@@ -23,7 +24,7 @@ import { expect, test } from 'vitest';
 import type { PromptConfig } from '@/contract/prompt-config';
 import type { Locale } from '@/contract/rpc-wire';
 import { buildChatRequest, type ChatMessage } from '@/domain/llm/request';
-import { builtinPrompts } from '@/domain/prompt/default-prompt';
+import { autoPrompt, builtinPrompts } from '@/domain/prompt/default-prompt';
 import { conversationMessages, pageContent, promptValues } from '@/domain/prompt/messages';
 import {
   formatTable,
@@ -55,7 +56,10 @@ async function loadPrompts(): Promise<Prompts> {
   const file = env.YIPIE_EVAL_PROMPT_FILE;
   const all: Prompts =
     file === undefined || file === ''
-      ? { 'zh-Hans': builtinPrompts('zh-Hans'), en: builtinPrompts('en') }
+      ? {
+          'zh-Hans': [...builtinPrompts('zh-Hans'), autoPrompt('zh-Hans')],
+          en: [...builtinPrompts('en'), autoPrompt('en')],
+        }
       : (JSON.parse(await readFile(file, 'utf8')) as Prompts);
   const wanted = list(env.YIPIE_EVAL_PROMPTS);
   if (wanted.length === 0) return all;
