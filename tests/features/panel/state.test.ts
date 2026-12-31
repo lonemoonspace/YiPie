@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_PANEL_STATE,
   canAsk,
+  earlierKept,
   isBusy,
   modelName,
   modelTitle,
@@ -315,6 +316,82 @@ describe('reducePanel: a conversation', () => {
   });
 });
 
+describe('reducePanel: answers that a run is to replace (#90)', () => {
+  const failure: PanelEvent = { type: 'failed', problem: { kind: 'empty-answer' } };
+  /** A summary and a follow-up, both answered. */
+  const talked = play([
+    ...answered('总结'),
+    { type: 'start', question: '问', keep: 1 },
+    requesting,
+    { type: 'text', text: '答' },
+    { type: 'finished', usage },
+  ]);
+  /** The follow-up is answered again: half of the new answer is there. */
+  const again = play(
+    [{ type: 'start', question: '问', keep: 1 }, requesting, { type: 'text', text: '半截' }],
+    talked,
+  );
+
+  it('are out of sight while it runs, and gone once it is done', () => {
+    expect(again.turns.map((turn) => turn.text)).toEqual(['总结', '半截']);
+    expect(again.replaced).toEqual(talked.turns.slice(1));
+
+    const done = play([{ type: 'finished', usage }], again);
+    expect(done.turns.map((turn) => turn.text)).toEqual(['总结', '半截']);
+    expect(play([{ type: 'putBack' }], done)).toBe(done);
+    expect(earlierKept(done)).toBe(false);
+  });
+
+  it('come back as they were when it fails, with the problem after them', () => {
+    const failed = play([{ type: 'putBack' }, failure], again);
+
+    expect(failed.turns).toEqual(talked.turns);
+    expect(failed).toMatchObject({ phase: 'error', problem: { kind: 'empty-answer' } });
+    expect(failed.replaced).toEqual([]);
+    expect(earlierKept(failed)).toBe(true);
+    expect(canAsk(failed)).toBe(true);
+  });
+
+  it('come back all of them after a new summary that is stopped', () => {
+    const stopped = play([summary, { type: 'putBack' }, { type: 'stopped', usage: null }], talked);
+
+    expect(stopped.turns).toEqual(talked.turns);
+    expect(stopped.phase).toBe('stopped');
+    expect(earlierKept(stopped)).toBe(true);
+  });
+
+  it('are gone when the half that replaced them is kept', () => {
+    const stopped = play([{ type: 'stopped', usage }], again);
+
+    expect(stopped.turns.at(-1)).toMatchObject({ text: '半截', status: 'stopped' });
+    expect(stopped.replaced).toEqual([]);
+    expect(earlierKept(stopped)).toBe(false);
+  });
+
+  it('are still the ones to replace when a pick runs the turn once more, or starts over', () => {
+    const picked = play([{ type: 'select', modelId: 'd' }], again);
+    expect(play([{ type: 'start', question: '问', keep: 1 }], picked).replaced).toEqual(
+      talked.turns.slice(1),
+    );
+    expect(play([summary], picked).replaced).toEqual(talked.turns);
+  });
+
+  it('never include a turn that got no answer', () => {
+    const failed = play([{ type: 'start', question: '再问', keep: 2 }, failure], talked);
+
+    expect(failed.turns).toHaveLength(3);
+    expect(earlierKept(failed)).toBe(false);
+    expect(play([summary], failed).replaced).toEqual(talked.turns);
+  });
+
+  it('are not said to be kept when only a pick failed', () => {
+    const picked = play([{ type: 'select', modelId: 'd' }], talked);
+    const problem = { kind: 'switch', detail: 'read-only' } as const;
+
+    expect(earlierKept(play([{ type: 'failed', problem }], picked))).toBe(false);
+  });
+});
+
 describe('reducePanel: the prompt menu', () => {
   const menu = {
     type: 'prompts',
@@ -408,5 +485,32 @@ describe('reducePanel: checked quotes', () => {
     expect(play([{ type: 'citations', index: 0, answer: '回答 [[原文]]', check }], pending)).toBe(
       pending,
     );
+  });
+
+  it('puts the check on an answer that is being replaced: it may come back (#90)', () => {
+    const talked = play(
+      [
+        { type: 'start', question: '问', keep: 1 },
+        requesting,
+        { type: 'text', text: '回答 [[原文]]' },
+        { type: 'finished', usage: { source: 'estimate', input: 1, output: 1 } },
+      ],
+      answered,
+    );
+    const back = (start: PanelEvent, index: number) =>
+      play(
+        [
+          start,
+          { type: 'citations', index, answer: '回答 [[原文]]', check },
+          { type: 'putBack' },
+          { type: 'stopped', usage: null },
+        ],
+        talked,
+      ).turns.map((turn) => turn.citations);
+
+    expect(back(summary, 0)).toEqual([check, undefined]);
+    expect(back(summary, 1)).toEqual([undefined, check]);
+    expect(back({ type: 'start', question: '问', keep: 1 }, 0)).toEqual([check, undefined]);
+    expect(back({ type: 'start', question: '问', keep: 1 }, 1)).toEqual([undefined, check]);
   });
 });

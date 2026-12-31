@@ -333,7 +333,7 @@ test('the send button asks too, and Shift+Enter starts a new line instead', asyn
   expect(messagesOf(server.requests.at(-1)).at(-1)?.content).toBe('第一行\n第二行');
 });
 
-test('answering a turn again or starting over saves the conversation as the panel shows it, at once', async ({
+test('an answer stays, on screen and saved, until the one that takes its place is complete (#90)', async ({
   context,
   server,
   serviceWorker,
@@ -343,48 +343,67 @@ test('answering a turn again or starting over saves the conversation as the pane
   await storeModels(serviceWorker, server, [
     { id: 'chat', name: '对话', model: 'scenario:chat' },
     { id: 'slow', name: '慢', model: 'scenario:slow' },
+    { id: 'broken', name: '断', model: 'scenario:stream-error' },
   ]);
-  const { page, frame } = await open(
-    context,
-    `${server.origin}/article.html`,
-    openPanel,
-    panelFrame,
-  );
-  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
-  await ask(frame, '问一句');
-  await expect(frame.locator('article.answer')).toHaveCount(2);
-  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  const page = await context.newPage();
+  // Too low for a summary and what is said below it.
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto(`${server.origin}/article.html`);
+  await openPanel(page);
+  const frame = await panelFrame(page);
+  const main = frame.locator('main');
+  const answers = frame.locator('article.answer');
+  const alert = frame.getByRole('alert');
+  const pick = (label: string) =>
+    frame.getByRole('combobox', { name: '模型' }).selectOption({ label });
   const saved = async () => {
     const { index, conversation } = await snapshots(serviceWorker);
     return conversation(index[0]?.id ?? '')?.messages.map((message) => message.content);
   };
-  await expect
-    .poll(saved)
-    .toEqual([expect.stringContaining('这篇文章介绍了'), '问一句', '回答：问一句']);
+  await expect(main).toHaveAttribute('data-phase', 'done');
 
-  // Answered again with the slow model: while that answer is coming, the
-  // saved conversation has already lost the turn, as the panel has.
-  await frame.getByRole('combobox', { name: '模型' }).selectOption({ label: '慢' });
-  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'streaming');
-  await expect.poll(saved).toEqual([expect.stringContaining('这篇文章介绍了')]);
+  // The service breaks off halfway through the new answer: the earlier one
+  // comes back, and the panel goes to where it says so.
+  await pick('断');
+  await expect(main).toHaveAttribute('data-phase', 'error');
+  await expect(answers).toHaveText([/这篇文章介绍了/]);
+  await expect(alert).toContainText('Upstream overloaded');
+  await expect(alert).toContainText('原来的回答没有变');
+  await expect(frame.getByRole('button', { name: '重试' })).toBeInViewport();
+
+  // The conversation goes on after it.
+  await pick('对话');
+  await expect(main).toHaveAttribute('data-phase', 'done');
+  await ask(frame, '问一句');
+  const conversation = [expect.stringContaining('这篇文章介绍了'), '问一句', '回答：问一句'];
+  await expect.poll(saved).toEqual(conversation);
+
+  // Stopped halfway, the new answer goes and the earlier one is back.
+  await pick('慢');
+  await expect(main).toHaveAttribute('data-phase', 'streaming');
   await frame.getByRole('button', { name: '停止' }).click();
-  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'stopped');
+  await expect(main).toHaveAttribute('data-phase', 'stopped');
+  await expect(answers).toHaveText([/这篇文章介绍了/, '回答：问一句']);
+  await expect(frame.getByRole('status')).toHaveText('已停止，原来的回答没有变');
+  await expect(frame.locator('.note[data-kept]')).toHaveText('已停止，原来的回答没有变');
 
-  // Starting over empties it at once, before the new summary is done; a
-  // reload then restores nothing and summarizes anew.
-  await storeDefaults(serviceWorker, { defaultModelId: 'slow' });
+  // Reloaded while a new summary is on its way: the conversation comes back.
   await frame.getByRole('button', { name: '重新总结' }).click();
-  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'streaming');
-  await expect.poll(saved).toEqual([]);
-
+  await expect(main).toHaveAttribute('data-phase', 'streaming');
+  await expect(answers).toHaveCount(1);
+  expect(await saved()).toEqual(conversation);
   await page.reload();
   await openPanel(page);
   const reopened = await panelFrame(page);
-  await expect(reopened.locator('main')).toHaveAttribute(
-    'data-phase',
-    /extracting|requesting|streaming/,
-  );
-  await expect(reopened.locator('.question')).toHaveCount(0);
+  await expect(reopened.locator('main')).toHaveAttribute('data-phase', 'restored');
+  await expect(reopened.locator('article.answer')).toHaveCount(2);
+
+  // Complete, the new summary takes the place of all of it.
+  await storeDefaults(serviceWorker, { defaultModelId: 'chat' });
+  await reopened.getByRole('button', { name: '重新总结' }).click();
+  await expect(reopened.locator('main')).toHaveAttribute('data-phase', 'done');
+  await expect(reopened.locator('article.answer')).toHaveCount(1);
+  await expect.poll(saved).toEqual([expect.stringContaining('这篇文章介绍了')]);
 });
 
 test('a single-page app moving to another page closes the panel, and each page keeps its own conversation', async ({

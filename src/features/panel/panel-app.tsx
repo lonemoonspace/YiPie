@@ -26,6 +26,7 @@ import type { ModelPick } from './model-switcher';
 import type { Conversation } from './conversation';
 import {
   canAsk,
+  earlierKept,
   isAnswered,
   isBusy,
   modelTitle,
@@ -52,6 +53,7 @@ export function PanelApp() {
   } = usePanel();
   const busy = isBusy(state);
   const attached = state.phase !== 'attaching' && state.problem?.kind !== 'attach';
+  const kept = earlierKept(state);
   const conversation = useRef<HTMLDivElement>(null);
   const located = useQuoteLocator(conversation, locate);
   const preview = useQuotePreview(conversation);
@@ -178,8 +180,15 @@ export function PanelApp() {
           />
         ))}
 
+        {/* The status line says it too, but often has no room to show it. */}
+        {state.phase === 'stopped' && kept ? (
+          <p className="note" data-kept>
+            {describePhase(state)}
+          </p>
+        ) : null}
+
         {state.problem !== null ? (
-          <Problem problem={state.problem} origin={state.origin} retry={retry} />
+          <Problem problem={state.problem} origin={state.origin} kept={kept} retry={retry} />
         ) : null}
       </div>
 
@@ -314,7 +323,8 @@ function useQuotePreview(container: RefObject<HTMLElement | null>): QuotePreview
  * Keeps the latest follow-up in view: a question just asked or a restored
  * conversation scrolls to the end, and an answer coming in stays in view
  * unless the user scrolled away from the end. A summary alone is left where
- * the user reads it, from its start.
+ * the user reads it, from its start, unless a run that was to replace it
+ * failed: that is said below it, where nobody would see it (#90).
  */
 function useFollowConversation(state: PanelState): void {
   const following = useRef(true);
@@ -331,14 +341,15 @@ function useFollowConversation(state: PanelState): void {
   // the usage line once it is done, a problem.
   const count = state.turns.length;
   const last = state.turns.at(-1);
+  const problemBelow = state.problem !== null && last !== undefined && isAnswered(last);
   const added = useRef(0);
   useLayoutEffect(() => {
     const grew = count > added.current;
     added.current = count;
-    if (count > 1 && (grew || following.current)) {
+    if (problemBelow || (count > 1 && (grew || following.current))) {
       window.scrollTo(0, document.documentElement.scrollHeight);
     }
-  }, [count, last?.text, last?.status, state.problem]);
+  }, [count, last?.text, last?.status, state.problem, problemBelow]);
 }
 
 interface TurnProps {
@@ -609,7 +620,7 @@ function describePhase(state: PanelState): string {
     case 'done':
       return t('panel.status.done');
     case 'stopped':
-      return t('panel.status.stopped');
+      return earlierKept(state) ? t('panel.status.stoppedKept') : t('panel.status.stopped');
     case 'error':
       return t('panel.status.error');
   }
@@ -650,10 +661,12 @@ function describeSnapshot(note: SnapshotNote): string {
 interface ProblemProps {
   problem: PanelProblem;
   origin: string | null;
+  /** The answer above is an earlier one, which this run was to replace. */
+  kept: boolean;
   retry: Conversation['retry'];
 }
 
-function Problem({ problem, origin, retry }: ProblemProps) {
+function Problem({ problem, origin, kept, retry }: ProblemProps) {
   const lines: string[] = [];
   let settings = false;
   let again: 'retry' | 'cut' | null = null;
@@ -734,6 +747,7 @@ function Problem({ problem, origin, retry }: ProblemProps) {
       break;
     }
   }
+  if (kept) lines.push(t('panel.kept'));
 
   return (
     <div className="problem" role="alert">

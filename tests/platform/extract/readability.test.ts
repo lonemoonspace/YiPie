@@ -59,6 +59,20 @@ describe('extractPage', () => {
     expect(page.truncated).toBe(true);
   });
 
+  it('cuts a selection at the same limit, and says that apart from the text (#79)', () => {
+    const doc = pageWith('<article><p>短。</p></article>');
+
+    expect(extractPage(doc, 50, '选'.repeat(51))).toMatchObject({
+      selection: '选'.repeat(50),
+      selectionTruncated: true,
+      truncated: false,
+    });
+    expect(extractPage(doc, 50, '选'.repeat(50))).toMatchObject({
+      selection: '选'.repeat(50),
+      selectionTruncated: false,
+    });
+  });
+
   it('keeps a page-written title, address and language within the contract', () => {
     const doc = pageWith(`<article>${paragraphs}</article>`);
     doc.title = '长'.repeat(MAX_TITLE_LENGTH + 500);

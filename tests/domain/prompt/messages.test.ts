@@ -17,6 +17,7 @@ const page: PageContext = {
   text: '正文第一段。\n\n正文第二段。',
   selection: '',
   truncated: false,
+  selectionTruncated: false,
 };
 
 const values = promptValues(page, page.text, '简体中文');

@@ -42,7 +42,7 @@ export interface SnapshotRevision {
 export interface SnapshotStore {
   /**
    * The conversation saved for `pageKey` in `tabId`. Restoring it counts as
-   * using it. An empty conversation (the user started over) reads as none.
+   * using it.
    */
   get(tabId: number, pageKey: string): Promise<SnapshotLookup>;
   /**
@@ -134,15 +134,30 @@ export function createSnapshotStore(
   const find = (entries: readonly SnapshotIndexEntry[], tabId: number, pageKey: string) =>
     entries.find((entry) => entry.tabId === tabId && entry.pageKey === pageKey);
 
-  /** Deletes the keys listed as garbage, then the listing. Inside a queued task. */
+  /**
+   * Deletes the keys listed as garbage, then the listing. Inside a queued
+   * task. It never fails: a key that cannot be deleted stays listed for the
+   * next time, and holds up neither the other keys nor a save (#79).
+   */
   const collect = async () => {
-    const { garbage } = (await index.read()).value;
-    if (garbage.length === 0) return;
-    for (const id of garbage) await conversation(id).removeUnqueued();
-    await index.updateUnqueued((current) => ({
-      ...current,
-      garbage: current.garbage.filter((id) => !garbage.includes(id)),
-    }));
+    try {
+      const deleted = new Set<string>();
+      for (const id of (await index.read()).value.garbage) {
+        await conversation(id)
+          .removeUnqueued()
+          .then(
+            () => deleted.add(id),
+            (error: unknown) => logger.warn('Could not delete a replaced conversation:', error),
+          );
+      }
+      if (deleted.size === 0) return;
+      await index.updateUnqueued((current) => ({
+        ...current,
+        garbage: current.garbage.filter((id) => !deleted.has(id)),
+      }));
+    } catch (error) {
+      logger.warn('Could not clean up replaced conversations:', error);
+    }
   };
 
   return {
@@ -159,7 +174,7 @@ export function createSnapshotStore(
         if (read.status === 'invalid') {
           logger.warn('A saved conversation is unreadable:', read.reason, read.issues);
         }
-        if (read.status !== 'ok' || read.value.messages.length === 0) return { status: 'none' };
+        if (read.status !== 'ok') return { status: 'none' };
         // Only for eviction's order: a read that found the conversation
         // answers with it even if this write fails (#29).
         await index
@@ -251,12 +266,12 @@ export function createSnapshotStore(
         } catch (error) {
           // Not saved, and nothing that was saved before has been touched.
           // The new key goes now, or with the next save if this fails too.
-          await collect().catch(() => undefined);
+          await collect();
           throw error;
         }
         // Saved, whatever happens here: what cannot be deleted now is still
         // listed, and goes with the next save.
-        await collect().catch(() => undefined);
+        await collect();
         return { stored: true, truncated: fitted.snapshot.truncated };
       });
     },
@@ -287,8 +302,7 @@ export function byteSize(value: unknown): number {
 /**
  * The snapshot of `messages`, within `limit` bytes: the oldest exchanges are
  * dropped until it fits, so the conversation still begins with an answer
- * (§4.4, decision 2). Null when not even the latest answer fits. No messages
- * make an empty snapshot: the user started over.
+ * (§4.4, decision 2). Null when not even the latest answer fits.
  */
 export function fitPage(
   pageKey: string,
@@ -300,12 +314,6 @@ export function fitPage(
   // array is its items, the commas between them, and what surrounds it.
   const sizes = messages.map(byteSize);
   const empty = (truncated: boolean) => byteSize({ pageKey, messages: [], updatedAt, truncated });
-  if (messages.length === 0) {
-    return {
-      snapshot: { pageKey, messages: [], updatedAt, truncated: false },
-      bytes: empty(false),
-    };
-  }
   let rest = sizes.reduce((sum, size) => sum + size, 0);
 
   for (let start = 0; start < messages.length;) {

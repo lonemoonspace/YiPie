@@ -15,8 +15,9 @@ export const OMISSION_NOTE = '（这里省略了中间的一部分正文：原�
 export const LATE_START_NOTE = '（前面的一部分正文没有发送：原文过长，这里从中途开始。）';
 
 /**
- * The page text as a prompt gets it. Extraction stops at a fixed length
- * (platform/extract); when it did, the note says so, whatever the prompt.
+ * The page text, or the selection, as a prompt gets it. Extraction stops at
+ * a fixed length (platform/extract); when it did, the note says so, whatever
+ * the prompt.
  */
 export function pageContent(page: Pick<PageContext, 'text' | 'truncated'>): string {
   return page.truncated ? `${page.text}\n\n${TRUNCATION_NOTE}` : page.text;

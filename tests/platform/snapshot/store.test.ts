@@ -477,18 +477,6 @@ describe('snapshot store: saves that arrive late', () => {
     expect(await snapshots.get(1, PAGE)).toMatchObject({ messages: [answer('新面板')] });
   });
 
-  it('reads an emptied conversation as nothing saved, and a late older save cannot bring it back', async () => {
-    const { snapshots } = withStore();
-    await snapshots.save(1, PAGE, [answer('总结')], from('doc-a', 1));
-    await snapshots.save(1, PAGE, [], from('doc-a', 3));
-
-    expect(await snapshots.get(1, PAGE)).toEqual({ status: 'none' });
-    expect(
-      await snapshots.save(1, PAGE, [answer('总结'), question('问')], from('doc-a', 2)),
-    ).toMatchObject({ stored: false });
-    expect(await snapshots.get(1, PAGE)).toEqual({ status: 'none' });
-  });
-
   it('keeps the order of saves for different pages and tabs apart', async () => {
     const { snapshots } = withStore();
     await snapshots.save(1, PAGE, [answer('甲')], from('doc-a', 5));
@@ -669,6 +657,32 @@ describe('snapshot store: a save that fails or stops part way', () => {
     await snapshots.save(2, PAGE, another(2));
     expect(indexOf(world.base).garbage).toEqual([]);
     expect(conversations(world.base)).toEqual([snapshotKey('s2'), snapshotKey('s3')]);
+  });
+
+  it('goes on saving, and deleting the rest, when one key can never be deleted (#79)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const world = createWorld();
+    const stuck = scripted(world.base, ({ kind, key }) =>
+      kind === 'remove' && key === snapshotKey('s1') ? 'fail' : 'write',
+    );
+    const snapshots = world.start(stuck.store);
+
+    for (const text of ['一', '二', '三', '四']) {
+      expect(await snapshots.save(1, PAGE, [answer(text)])).toEqual({
+        stored: true,
+        truncated: false,
+      });
+    }
+
+    expect(await snapshots.get(1, PAGE)).toMatchObject({ messages: [answer('四')] });
+    expect(indexOf(world.base).garbage).toEqual(['s1']);
+    expect(conversations(world.base)).toEqual([snapshotKey('s1'), snapshotKey('s4')]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.anything(),
+      'Could not delete a replaced conversation:',
+      expect.any(Error),
+    );
+    warn.mockRestore();
   });
 
   it('first deletes what an earlier save left behind, so it cannot crowd out the new one', async () => {

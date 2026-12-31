@@ -271,8 +271,9 @@ export const pages = {
 
   'panel.stop': 'Stop',
   'panel.retry': 'Summarize again',
-  'panel.retry.title': 'Clear this page’s conversation and summarize again',
+  'panel.retry.title': 'Summarize this page again, in place of this conversation',
   'panel.retryTurn': 'Retry',
+  'panel.kept': 'The earlier answer is unchanged.',
   'panel.cutRetry': 'Cut and retry',
   'panel.openSettings': 'Open settings',
   'panel.summarize': 'Summarize this page',
@@ -285,9 +286,10 @@ export const pages = {
   'panel.status.thinking': '{model} is thinking…',
   'panel.status.done': 'Done',
   'panel.status.stopped': 'Stopped',
+  'panel.status.stoppedKept': 'Stopped; the earlier answer is unchanged',
   'panel.status.error': 'Not done',
   'panel.status.retrying': 'The request failed; retrying once in {seconds} s…',
-  'panel.truncated': 'The page text was too long; only its start was sent.',
+  'panel.truncated': 'The text was too long; only its start was sent.',
   'panel.cut.budget':
     'The page text is about {total} tokens, over the budget: kept about {kept} tokens by “{strategy}”.',
   'panel.cut.assumed': 'This model has no context window set; {window} tokens was assumed.',
