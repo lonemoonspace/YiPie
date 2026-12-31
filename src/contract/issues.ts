@@ -1,7 +1,7 @@
 import type * as z from 'zod/mini';
 
-/** What a length is counted in; a bare number for everything else. */
-const UNITS: Partial<Record<string, string>> = { string: ' characters', array: ' items' };
+/** What a length is counted in; everything else is a bare number. */
+const UNITS: Partial<Record<string, string>> = { string: 'character', array: 'item' };
 
 /**
  * What is wrong with a value that failed its schema, one line per issue, led
@@ -29,17 +29,17 @@ function reasonOf(issue: z.core.$ZodIssue): string {
       return `expected ${oneOf(issue.values)}`;
     case 'invalid_union':
       // Only a union told apart by one field knows what that field may be.
-      return 'options' in issue && issue.options
+      return 'options' in issue && issue.options?.length
         ? `expected ${oneOf(issue.options)}`
         : 'matches none of the expected forms';
     case 'invalid_format':
       return `not a valid ${issue.format}`;
     case 'too_small':
-      return `expected ${issue.inclusive ? 'at least' : 'more than'} ${issue.minimum}${UNITS[issue.origin] ?? ''}`;
+      return `expected ${issue.inclusive ? 'at least' : 'more than'} ${counted(issue.minimum, UNITS[issue.origin])}`;
     case 'too_big':
-      return `expected ${issue.inclusive ? 'at most' : 'less than'} ${issue.maximum}${UNITS[issue.origin] ?? ''}`;
+      return `expected ${issue.inclusive ? 'at most' : 'less than'} ${counted(issue.maximum, UNITS[issue.origin])}`;
     case 'unrecognized_keys':
-      return `unknown field ${issue.keys.join(', ')}`;
+      return `unknown field${issue.keys.length === 1 ? '' : 's'} ${issue.keys.join(', ')}`;
     default:
       return issue.message;
   }
@@ -47,4 +47,9 @@ function reasonOf(issue: z.core.$ZodIssue): string {
 
 function oneOf(values: readonly z.core.util.Primitive[]): string {
   return values.map(String).join(' | ');
+}
+
+function counted(limit: number | bigint, unit: string | undefined): string {
+  if (unit === undefined) return String(limit);
+  return `${limit} ${unit}${Number(limit) === 1 ? '' : 's'}`;
 }

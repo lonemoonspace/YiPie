@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RPC_CHANNEL, type GeneralSettingsView } from '@/contract/rpc';
+import { RPC_CHANNEL, RpcErrorCode, type GeneralSettingsView } from '@/contract/rpc';
 import { callRpc, RpcError, type Transport } from '@/platform/rpc/client';
 import { createDispatcher } from '@/platform/rpc/server';
 import { stubHandlers } from '../../helpers/rpc-handlers';
@@ -44,17 +44,27 @@ describe('callRpc', () => {
     await expect(call).rejects.toMatchObject({ code: 'forbidden', message: 'no' });
   });
 
-  it('says in a sentence that nobody answered, or that the answer makes no sense', async () => {
+  it.each<[string, unknown, string]>([
+    ['nobody answered', undefined, 'The background did not answer settings.get.'],
+    [
+      'the answer is not a reply of ours',
+      {},
+      'Unexpected answer to settings.get: ok: expected true | false',
+    ],
+    [
+      'the reply has an error code of another version',
+      { ok: false, error: { code: 'busy', message: 'later' } },
+      `Unexpected answer to settings.get: error.code: expected ${RpcErrorCode.options.join(' | ')}`,
+    ],
+    [
+      'the value breaks the contract',
+      { ok: true, value: { ...view, status: 'odd', readOnly: 1 } },
+      'Unexpected answer to settings.get: status: expected ok | missing | invalid; readOnly: expected boolean',
+    ],
+  ])('says in a sentence that %s', async (_label, answer, message) => {
     // The settings page and the panel show these words, not a schema's JSON.
-    await expect(callRpc('settings.get', {}, () => Promise.resolve(undefined))).rejects.toThrow(
-      /^The background did not answer settings\.get\.$/,
-    );
-    await expect(
-      callRpc('settings.get', {}, () =>
-        Promise.resolve({ ok: true, value: { ...view, status: 'odd', readOnly: 1 } }),
-      ),
-    ).rejects.toThrow(
-      /^Unexpected answer to settings\.get: status: expected ok \| missing \| invalid; readOnly: expected boolean$/,
+    await expect(callRpc('settings.get', {}, () => Promise.resolve(answer))).rejects.toEqual(
+      new Error(message),
     );
   });
 

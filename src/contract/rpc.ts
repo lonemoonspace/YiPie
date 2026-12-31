@@ -403,7 +403,7 @@ export type RpcRequest = z.infer<typeof RpcRequest>;
 export const RpcErrorCode = z.enum(RPC_ERROR_CODES);
 export type RpcErrorCode = z.infer<typeof RpcErrorCode>;
 
-export const RpcReply = z.union([
+export const RpcReply = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), value: z.unknown() }),
   z.object({ ok: z.literal(false), error: z.object({ code: RpcErrorCode, message: z.string() }) }),
 ]);

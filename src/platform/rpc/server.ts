@@ -135,7 +135,7 @@ export function createDispatcher(
       if (error instanceof RpcRefusal) return failure(error.code, error.message);
       if (error instanceof ReadOnlyRecordError) return failure('read-only', error.message);
       if (error instanceof NotFoundError) return failure('not-found', error.message);
-      logger.error(method, 'failed', error);
+      logger.error(method, 'failed:', messageOf(error), error);
       return failure('internal', messageOf(error));
     }
   };

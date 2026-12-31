@@ -151,14 +151,13 @@ const contentScriptImports = {
 
 // One build of zod (§9): the schemas use `zod/mini`. The full one costs 60 kB
 // more in the service worker alone, and a single import brings it all back.
+// The package offers it under other names too (`zod/v4`, `zod/v3`), beside the
+// tables of messages (`zod/locales`), so only the one entry is allowed.
+const miniMessage =
+  "只用 zod/mini：import * as z from 'zod/mini'。完整的 zod 会让 SW 多出约 60 kB（§9）。";
 const zodMiniOnly = {
-  paths: [
-    {
-      name: 'zod',
-      message:
-        "用 zod/mini：import * as z from 'zod/mini'。完整的 zod 会让 SW 多出约 60 kB（§9）。",
-    },
-  ],
+  paths: [{ name: 'zod', message: miniMessage }],
+  patterns: [{ group: ['zod/*', '!zod/mini'], message: miniMessage }],
 };
 
 export default tseslint.config(
