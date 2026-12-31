@@ -1,0 +1,49 @@
+# Proposes updates as pull requests, which then pass the same gate as any
+# other change. What stays behind on purpose, and why, is in AGENTS.md
+# (依赖版本约束); known holes without a fix are in docs/dependency-audit.md.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Berlin
+    # A release that turns out to be malicious is usually found within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint supports TypeScript below 6.1.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # eslint-plugin-jsx-a11y does not support ESLint 10.
+      - dependency-name: eslint
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@eslint/js'
+        update-types: ['version-update:semver-major']
+      # Follows the Node version that CI and `engines` use.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # Updated by hand, together with the browsers it has to drive.
+      - dependency-name: '@playwright/test'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions:
+        patterns: ['*']

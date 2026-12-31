@@ -1,8 +1,13 @@
 # Publishes a GitHub Release (AGENTS.md「发版」step 8), started by hand from
 # the Actions tab or the API once the version-bump PR is merged and the
-# quality run on that commit is green. It tags the commit it runs on, builds
-# and checks the package again, and attaches the same zip that goes to the
-# Chrome Web Store. The release notes come from docs/releases/v<version>.md.
+# quality run on that commit of main is green. It builds and checks the
+# package again, tags the commit it runs on, and attaches the same zip that
+# goes to the Chrome Web Store. The release notes come from
+# docs/releases/v<version>.md.
+#
+# Two jobs, because installing dependencies runs their code: the job that does
+# so can read the repository but not change it, and the job that may publish
+# runs nothing but `gh` (#94).
 name: release
 
 on:
@@ -13,28 +18,34 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  actions: read
+# Nothing here: each job names what it needs.
+permissions: {}
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     # Same runner as quality.yml.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     env:
       VERSION: ${{ inputs.version }}
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - name: Check version, notes, tag and quality run
+      - name: Check branch, version, notes, tag and quality run
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::releases are made from main, not from $GITHUB_REF"; exit 1; }
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$VERSION'"; exit 1; }
           pkg=$(node -p "require('./package.json').version")
           [ "$pkg" = "$VERSION" ] || { echo "::error::package.json is $pkg, not $VERSION"; exit 1; }
@@ -46,30 +57,54 @@ jobs:
             --status success --json databaseId --jq 'length')
           [ "$ok" -gt 0 ] || { echo "::error::no successful quality run on $GITHUB_SHA yet"; exit 1; }
 
-      - uses: actions/setup-node@v6
+      # No npm cache: a release takes its dependencies from the registry.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
-          cache: npm
 
       - name: Install
         run: npm ci
 
-      - name: Gate and checks
-        run: npm run gate && npm run build && npm run check:manifest && npm run check:bundle
+      - name: Gate
+        run: npm run gate
 
-      - name: Package
-        run: rm -f .output/*-chrome.zip && npm run zip && npm run verify:release
-
-      - name: Create the release
+      # `wxt zip` builds, then packs that build: the checks see what is published.
+      - name: Build, pack and check
         run: |
-          gh release create "v$VERSION" ".output/yipie-$VERSION-chrome.zip" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "v$VERSION" --notes-file "docs/releases/v$VERSION.md"
+          rm -f .output/*-chrome.zip
+          npm run zip
+          npm run check:manifest
+          npm run check:bundle
+          npm run verify:release
 
-      - name: Keep the zip with the run
-        uses: actions/upload-artifact@v6
+      - name: Hand the zip to the next job
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: yipie-${{ inputs.version }}-chrome
           path: .output/yipie-${{ inputs.version }}-chrome.zip
           include-hidden-files: true
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: yipie-${{ inputs.version }}-chrome
+
+      # The notes come from the commit, not from the job above.
+      - name: Create the release
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/v$VERSION.md?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > notes.md
+          gh release create "v$VERSION" "yipie-$VERSION-chrome.zip" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --notes-file notes.md

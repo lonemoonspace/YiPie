@@ -199,7 +199,7 @@ npm run build   # output in .output/chrome-mv3
 
 Open `chrome://extensions`, turn on Developer mode, click "Load unpacked" and choose `.output/chrome-mv3`.
 
-Every push runs the full [quality workflow](.github/workflows/quality.yml): the gate, a production build, manifest and bundle-size checks, release package verification and end-to-end tests in a real Chromium. When it passes, the production build is uploaded as an artifact (`yipie-chrome-<commit>`, kept for 14 days), so you can try any commit without building it.
+Every pull request, and every merge to `main`, runs the full [quality workflow](.github/workflows/quality.yml): the gate, a dependency audit, a production build, manifest and bundle-size checks, release package verification, and end-to-end tests in the oldest Chrome we support and in the current one. The production build is uploaded as an artifact (`yipie-chrome-<commit>`, kept for 14 days), so you can try a change without building it.
 
 Built with [WXT](https://wxt.dev), React and TypeScript. Architecture and conventions are in [AGENTS.md](AGENTS.md), and the roadmap and technical decisions in [docs/development-plan.md](docs/development-plan.md) (both in Chinese).
 

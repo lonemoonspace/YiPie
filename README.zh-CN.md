@@ -199,7 +199,7 @@ npm run build   # 产物在 .output/chrome-mv3
 
 打开 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择 `.output/chrome-mv3`。
 
-每次推送都会跑完整的 [quality 工作流](.github/workflows/quality.yml)：闸门检查、生产构建、manifest 与体积预算检查、发布包核验，以及在真实 Chromium 里的端到端测试。全部通过后，生产构建作为 artifact（`yipie-chrome-<提交>`，保留 14 天）上传，不自己构建也能试用任意一次提交。
+每个 PR 和每次合并到 `main`，都会跑完整的 [quality 工作流](.github/workflows/quality.yml)：闸门检查、依赖审计、生产构建、manifest 与体积预算检查、发布包核验，以及在支持的最旧版本和当前版本的 Chrome 里各跑一遍端到端测试。生产构建作为 artifact（`yipie-chrome-<提交>`，保留 14 天）上传，不自己构建也能试用。
 
 基于 [WXT](https://wxt.dev)、React 与 TypeScript。架构与开发约定见 [AGENTS.md](AGENTS.md)，路线图与技术决定见 [docs/development-plan.md](docs/development-plan.md)。
 

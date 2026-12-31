@@ -20,12 +20,17 @@
 | `npm run check:bundle`   | 按入口检查计划 §9 的体积预算、列出各项还剩多少，写出 `.output/bundle-report.json`（先 build） |
 | `npm run check:models`   | 对照公开目录 models.dev，核对新手引导推荐的模型还在服务（要联网，不要 Key；发版前手动跑，不进 CI） |
 | `npm run zip`            | 构建并打包到 `.output/yipie-<版本>-chrome.zip`（发版用）                      |
-| `npm run verify:release` | 按计划 §4.7 第 6 步检查发布包（先 zip）：版本、权限、无 source map / `.env` / 测试残留 / E2E 钩子，且 zip 与构建目录一致 |
+| `npm run verify:release` | 按计划 §4.7 第 6 步检查发布包（先 zip）：版本、权限、图标、无 source map / `.env` / 测试残留 / E2E 钩子，且 zip 与构建目录逐字节一致 |
 | `npm run test:e2e`       | Playwright 在真实 Chromium 里加载 E2E 构建（先 build:e2e）                   |
 | `npm run eval:citations` | 用真实模型服务量出处覆盖率（`scripts/eval/`，环境变量见文件头；要 Key，由用户手动跑，不进 CI） |
 | `npm run format`         | 用 Prettier 改写格式（Markdown 不在格式检查范围内）                           |
 
-CI（`.github/workflows/quality.yml`）在每次 push / PR 上依次跑：gate → build → 两项检查 → zip + verify:release → build:e2e → E2E。两项检查只针对生产构建，其中 check:manifest 会确认 E2E 专用的主机权限和触发入口没有混进来，check:bundle 还会确认 SW 与内容脚本里没有扩展页面的消息。全部通过后，生产构建作为测试包上传（运行页面上的 artifact `yipie-chrome-<提交>`，保留 14 天）：给用户的测试包从这里取，不必从会话里发文件。
+CI（`.github/workflows/quality.yml`）在每个 PR 上跑，合并到 main 之后再跑一次（发版要看这一次的结果）。分支的推送只经它的 PR 检查，没开 PR 的分支不跑。两个任务并行：
+
+- **quality**：依赖审计 → gate → `npm run zip`（构建并打包）→ check:manifest → check:bundle → verify:release。打包在前，所以三项检查看的就是要发布的那份文件；check:manifest 还会确认 E2E 专用的主机权限和触发入口没有混进来，check:bundle 会确认 SW 与内容脚本里没有扩展页面的消息。通过后，生产构建作为测试包上传（运行页面上的 artifact `yipie-chrome-<提交>`，保留 14 天）：给用户的测试包从这里取，不必从会话里发文件；整次运行是绿的才算全部通过。
+- **e2e**：在声明的最低版本（140）和当前稳定版的 Chrome 上各跑一遍 E2E，都用 Chrome for Testing（正式版 Chrome 从 137 起不接受 `--load-extension`）。改最低版本时，矩阵一起改。
+
+工作流的规矩由 `tests/scripts/workflows.test.ts` 核对：actions 固定到提交、注释里写版本；装依赖的任务只有读权限，也不留下令牌（依赖的安装脚本会运行）；能写仓库的任务不装依赖。
 
 ## 目录与分层
 
@@ -105,7 +110,7 @@ scripts/         check-manifest.ts、check-bundle-budget.ts、check-models.ts；
 - 新增行为必须有测试。测自己的语义，不重复测 zod、React 这些第三方库本身。
 - E2E 要断言存储里的数据或刷新后的状态，不能只看界面。
 - E2E 跑的是 E2E 构建；打开面板用 `openPanel` fixture（等同点工具栏图标），本地页面与假服务由 `e2e/fake-llm/` 提供。面板的宿主是 closed shadow root，Playwright 的定位器进不去：面板内容通过 `panelFrame` 拿到 iframe 再找，宿主外壳的按钮按坐标点。外壳的标题栏浮在面板工具栏两端，工具栏用 `--shell-start` / `--shell-end` 给它留位置，改外壳宽度时两边一起改（`platform/panel-host/shell-css.ts`、`entrypoints/panel/style.css`）。面板的「复制正文」「打开设置」和设置页列表行的「设为默认」「删除」在「⋯」按钮后面，E2E 先点开它。
-- E2E 的浏览器默认说中文（fixture 选项 `browserLanguage`，默认 `zh-CN`；页面用 Playwright 的 `locale`，SW 的 `getUILanguage()` 在 Linux 上读 `LANGUAGE` 环境变量，fixture 两样都设），所以 `auto` 下界面是中文。要英文浏览器用 `test.use({ browserLanguage: 'en-US' })`，见 `e2e/language.spec.ts`。
+- E2E 的浏览器默认说中文（fixture 选项 `browserLanguage`，默认 `zh-CN`；页面用 Playwright 的 `locale`，SW 的 `getUILanguage()` 在 Linux 上只认 `LANGUAGE` 环境变量、在 Windows 上认 `--lang`，fixture 都设），所以 `auto` 下界面是中文。浏览器没有按要求的语言启动时，`serviceWorker` fixture 直接报错说明（例如 Debian 的 chromium 没装 `chromium-l10n`），不会变成一串找不到中文的失败。要英文浏览器用 `test.use({ browserLanguage: 'en-US' })`，见 `e2e/language.spec.ts`。
 - E2E 里预置数据用 `e2e/fixtures.ts` 的 `storeModels`（可带 `contextWindow`）/ `storePrompts` / `storeDefaults` / `storeSettings`（可带 `theme`、`fontSize`、`answerLanguage`、`interfaceLanguage`），读回存储用 `stored`（`storage.local`）与 `session`（`storage.session`：面板登记与快照）。删除前的确认框用 `page.once('dialog', …)` 接受或拒绝。
 - Playwright 的视口模拟下，离视口底部约 100 px 以内对跨站 iframe 的鼠标点击会丢（普通跨站 iframe 也一样，与面板无关）。面板底部的追问框用键盘操作（`fill` 后 `press('Enter')`）；非点不可时先把视口调高。
 - 面板的对话逻辑在 `features/panel/conversation.ts`（不依赖 React，单测用假的 RPC 与流）；`use-panel.ts` 只负责接线：它监听通用设置、模型配置、默认项与 Prompt 列表的存储键，菜单要显示的东西变了就调 `menusChanged`（模型配置是 `modelsChanged`），只刷新菜单、不发请求；有请求或切换在路上时等它结束再刷新，菜单始终说的是这一轮用的（#73）。控制器里每个 `await` 之后的继续都要确认自己仍属于最新的那次操作（`action`），面板离开（`dispose`）后的结果不再派发；新增等待步骤照此办理，并补「中途用户做了别的 / 已经 dispose」的测试。假服务的场景：`scenario:chat`（追问的回答写出问题）、`scenario:no-usage`、`scenario:context-limit`（超过约 2,000 字就以超长拒绝）、`scenario:busy-once:<任意>`（同一个名字的第一次请求返回 429 与 `Retry-After: 1`，所以每条测试用自己的名字）、`scenario:no-stream-options`（带 `stream_options` 就 400）、`scenario:reasoning`（先推理再回答）、`scenario:cite`（带 `[[…]]` 引用，一处能在 `/article.html` 找到、一处找不到）；`GET /v1/models` 列出几个场景名，`/no-models/v1/models` 返回 404（测试连接的两条路）。长文页面是 `/long.html`，正文只在 open shadow root 里的是 `/shadow.html`。选区触发用 `openPanelOnSelection(serviceWorker, page, 菜单报告的文字?)`；再次触发会换掉已开的面板，取新 iframe 前先等旧的 `isDetached()`（`panelFrame` 跳过已分离的，但 Playwright 可能稍晚才知道）。
@@ -123,12 +128,17 @@ scripts/         check-manifest.ts、check-bundle-budget.ts、check-models.ts；
 | ------------------ | --------------- | --------------------------------------------------------------------------------------- |
 | TypeScript         | 6.0.x           | typescript-eslint 要求 < 6.1；TS 7 暂时用不了类型感知 lint（计划风险 1）                |
 | ESLint             | 9.x             | eslint-plugin-jsx-a11y 还不支持 ESLint 10（计划风险 2）。npm 提示 9.x 不再维护，是已知取舍 |
-| @playwright/test   | 1.56.1（固定）  | 对应 Chromium 1194，CI 安装的就是这一版；升级时要同时确认本地与 CI 的浏览器           |
+| @playwright/test   | 1.56.1（固定）  | 要能驱动最低版本（140）到当前稳定版的 Chrome，而 Playwright 只保证自带的那一版（1194，即 141）。升级时两头的 E2E 都要过，并确认开发环境里的浏览器 |
+| @types/node        | 22.x            | 跟随 CI 与 `engines` 的 Node 大版本                                                     |
 | Node               | ≥ 22.18         | `scripts/*.ts` 依靠 Node 内置的类型剥离直接运行                                         |
+
+依赖更新由 Dependabot 每周一提 PR（`.github/dependabot.yml`）：新版本发布满 7 天才提，小版本合成一个 PR，大版本各一个。上表里压着不升的，在那里用 `ignore` 拦住，两边一起改。它的 PR 标题是自动生成的英文，不必改成双语。
+
+已知漏洞怎么处理、还剩哪些没有修复，记在 `docs/dependency-audit.md`：进发布包的依赖必须是 0 条（CI 会拦），只用来构建和测试的，有修复就升级，没有就写明影响面。
 
 ## 开发环境备注
 
-- 不要运行 `playwright install`；CI 会自己安装。云端开发环境预装的 Chromium 版本会随环境更新，不一定是 Playwright 1.56.1 要找的 1194（2026-11 时是 1243）。对不上时 `npm run test:e2e` 会报找不到浏览器，用 `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run test:e2e` 指到预装的那一份；较新的 Chromium 上个别用例的时序可能与 CI 不同，以 CI 的结果为准。
+- 不要运行 `playwright install`。云端开发环境预装的 Chromium 版本会随环境更新，不一定是 Playwright 1.56.1 要找的 1194（2026-11 时是 1243）。对不上时 `npm run test:e2e` 会报找不到浏览器，用 `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium npm run test:e2e` 指到预装的那一份。CI 也是用这个变量指到 Chrome for Testing 的 140 与稳定版；个别用例在别的版本上时序可能不同，以 CI 的结果为准。
 - 在无 root 的沙箱里跑 E2E 的经验（自计划附录 G 迁入）：
   1. 容器的 `no new privileges` 让 Chromium 自带沙箱不可用，需要 `--no-sandbox`。Playwright 默认 `chromiumSandbox: false`，已经会带上。
   2. 缺 X11 / NSS 等约 16 个动态库时：把 deb 依赖解到可写前缀（例如 `/tmp/sysroot`），运行时用 `LD_LIBRARY_PATH` 指过去。
@@ -148,14 +158,15 @@ GitHub Release 附件、Chrome 应用商店与 Edge 加载项商店，三处是�
 
 1. `npm version <版本> --no-git-tag-version`：同时改 `package.json` 与 `package-lock.json` 里的版本，不要手改。
 2. `CHANGELOG.md`：把 `[Unreleased]` 的内容移到新版本条目 `## [<版本>] - <日期>` 下，`[Unreleased]` 留空。
-3. 完整闸门：`npm run gate && npm run build && npm run check:manifest && npm run check:bundle && npm run build:e2e && npm run test:e2e`。
+3. 完整闸门：`npm run gate && npm run build:e2e && npm run test:e2e`。
+   - 另跑 `npm audit`，与 `docs/dependency-audit.md` 对照：有修复的升级，没有的更新记录。
    - 另跑 `npm run check:models`。它报的问题先到服务的官方页面核对，再改 `domain/onboarding.ts`；改了就把欢迎页的整理月份（`welcome.free.disclaimer`）一起更新。连不上 models.dev 的环境，可以把它的 `api.json` 存成文件传进去。
    - 把 `check:bundle` 打印的各入口体积、单测与 E2E 的条数同步到计划 §9 的「当前」一列（只改数字不必记附录 F）。计划曾因为没人同步而落后了好几个版本（#75）。
 4. 清掉旧包：`rm -f .output/*-chrome.zip`（`verify:release` 发现不止一个包也会失败）。
-5. `npm run zip`。
-6. `npm run verify:release`：zip 与 `.output/chrome-mv3` 的 manifest 版本都等于 `package.json`；权限与 `_locales` 符合附录 C；没有 source map、`.env*`、测试残留与 E2E 钩子；zip 里的文件与构建目录逐个相同。
+5. `npm run zip`：先构建，再把这份构建打包。
+6. `npm run check:manifest && npm run check:bundle && npm run verify:release`，都在打包之后跑，看的才是要发布的那份。`verify:release` 核对：zip 与 `.output/chrome-mv3` 的 manifest 版本都等于 `package.json`；权限、图标与 `_locales` 符合附录 C；没有 source map、`.env*`、测试残留与 E2E 钩子；zip 里的文件与构建目录逐字节相同。
 7. 附录 H 的手工冒烟清单，Chrome 与 Edge 各一次（用户执行）；另从零克隆 → `npm ci` → `npm run build` → 在干净的 Chrome 里加载 → 一次真实总结。
-8. 提交（`chore(release): v<版本>`）并把 Release 说明放进 `docs/releases/v<版本>.md`，随版本 PR 一起合并。main 上这个提交的 quality 跑绿后，手动触发 `release` 工作流（`.github/workflows/release.yml`，输入版本号，不带 `v`）：它检查版本号与说明文件、确认 quality 已通过，重新打包并跑 `verify:release`，再打 tag `v<版本>`、建 Release 并附上 zip。用户已同意由 Claude 触发这个工作流发 Release（2026-11-09）；上传商店仍由用户做，用 Release 上的那个 zip。
+8. 提交（`chore(release): v<版本>`）并把 Release 说明放进 `docs/releases/v<版本>.md`，随版本 PR 一起合并。main 上这个提交的 quality 跑绿后，在 main 上手动触发 `release` 工作流（`.github/workflows/release.yml`，输入版本号，不带 `v`；别的分支会被拒绝）：第一个任务只有读权限，检查版本号与说明文件、确认 quality 已通过，重新打包并跑第 6 步的三项检查；第二个任务才能写仓库，它不装依赖，只拿打好的 zip 打 tag `v<版本>`、建 Release。用户已同意由 Claude 触发这个工作流发 Release（2026-11-09）；上传商店仍由用户做，用 Release 上的那个 zip。
    - Release 说明按计划**附录 I** 的骨架写，不要把 CHANGELOG 段落直接贴上去：标题 `## YiPie v<版本> · 一瞥 v<版本>`、发布日期、中英各一句摘要，然后英文 `### What's new` / `### Verification / 验证` / `### Install`，`---` 之后是逐条对应的中文 `### 本版本更新内容` / `### Verification / 验证` / `### 安装`。链接用仓库绝对地址，安装包名照附件写（`yipie-<版本>-chrome.zip`，不带 `v`），最低浏览器版本等按这个版本的真实情况写。
    - 事后修正用 `gh release edit <tag> --notes-file <文件>`，只换正文，不动 tag、附件与 Latest 标记。
 9. Chrome 应用商店与 Edge 加载项商店：用户分别在 Chrome 开发者后台和微软合作伙伴中心上传同一个 zip、提交审核。商店文案、权限理由、截图与宣传图在项目文件 `store/`（Edge 的逐项文案与表单答案在 `store/edge-listing.md`）；界面有变化时重拍截图（`store/tools/` 里有截图用的 Playwright 脚本，临时放进 `e2e/` 跑完再移走）。隐私政策链接指向仓库里的 `PRIVACY.md`，数据处理方式变了要同步改它和两个商店后台的隐私表单。

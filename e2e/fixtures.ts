@@ -62,8 +62,9 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
       path.join(profile, 'Default', 'Preferences'),
       JSON.stringify({ extensions: { ui: { developer_mode: true } } }),
     );
-    // The browser's language: `locale` sets it for pages, and on Linux the
-    // service worker's `i18n.getUILanguage()` reads it from LANGUAGE.
+    // The browser's language: `locale` sets it for pages. The service worker's
+    // `i18n.getUILanguage()` takes it from LANGUAGE on Linux, which ignores
+    // `--lang`, and from `--lang` on Windows.
     // E2E_CHROMIUM_PATH points at a full Chromium build other than the one
     // this Playwright version downloads (AGENTS.md, 开发环境备注).
     const executablePath = process.env.E2E_CHROMIUM_PATH;
@@ -72,16 +73,21 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
       ...browser,
       locale: browserLanguage,
       env: { ...process.env, LANGUAGE: browserLanguage.replace('-', '_') },
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
+        `--lang=${browserLanguage}`,
+      ],
     });
     await use(context);
     await context.close();
     await rm(profile, { recursive: true, force: true });
   },
 
-  serviceWorker: async ({ context }, use) => {
+  serviceWorker: async ({ context, browserLanguage }, use) => {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     await extensionReady(worker);
+    await checkLanguage(worker, browserLanguage);
     await use(worker);
   },
 
@@ -133,6 +139,24 @@ async function extensionReady(worker: Worker): Promise<void> {
         .catch((error: unknown) => String(error)),
     )
     .toBe('object');
+}
+
+/**
+ * Stops the test when the browser does not speak the language it was started
+ * in. Otherwise the first sign is a Chinese sentence missing from an English
+ * interface, in every test that looks for one (#80).
+ */
+async function checkLanguage(worker: Worker, wanted: string): Promise<void> {
+  const actual = await worker.evaluate(() =>
+    (globalThis as unknown as ChromeI18nGlobal).chrome.i18n.getUILanguage(),
+  );
+  // `de-DE` is reported as `de`, so only the language counts, not the region.
+  if (new Intl.Locale(actual).language !== new Intl.Locale(wanted).language) {
+    throw new Error(
+      `The browser speaks ${actual}, but the test started it in ${wanted}. ` +
+        'It may lack that language: Debian and Ubuntu ship it apart, as chromium-l10n.',
+    );
+  }
 }
 
 /**
@@ -305,6 +329,10 @@ export async function session(serviceWorker: Worker): Promise<Record<string, unk
 /** The worker's global before the extension APIs are installed, as far as the fixture checks it. */
 interface MaybeChromeGlobal {
   chrome?: { storage?: { local?: unknown } };
+}
+
+interface ChromeI18nGlobal {
+  chrome: { i18n: { getUILanguage(): string } };
 }
 
 interface ChromeRuntimeGlobal {

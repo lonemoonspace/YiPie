@@ -1,8 +1,8 @@
 // Checks the release package before it is published (docs/development-plan.md
 // §4.7, step 6): the zip's manifest and the build's both carry the version in
-// package.json, the permissions match appendix C, and there are no source
-// maps, .env files, test leftovers or E2E hooks. Run after `npm run zip`:
-// `npm run verify:release`.
+// package.json, the permissions and icons match appendix C, there are no
+// source maps, .env files, test leftovers or E2E hooks, and the zip holds the
+// build folder byte for byte. Run after `npm run zip`: `npm run verify:release`.
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkRelease, type PackageFile } from './lib/release-check.ts';
@@ -23,7 +23,7 @@ if (zips.length !== 1 || expected === undefined) {
 
 if (expected !== undefined) {
   const zip: PackageFile[] = readZip(await readFile(path.join(outputDir, expected))).map(
-    (entry) => ({ path: entry.name, text: entry.data.toString('utf8') }),
+    (entry) => ({ path: entry.name, bytes: entry.data }),
   );
   const build: PackageFile[] = await Promise.all(
     (await readdir(buildDir, { recursive: true, withFileTypes: true }))
@@ -32,7 +32,7 @@ if (expected !== undefined) {
         const full = path.join(entry.parentPath, entry.name);
         return {
           path: path.relative(buildDir, full).split(path.sep).join('/'),
-          text: await readFile(full, 'utf8'),
+          bytes: await readFile(full),
         };
       }),
   );

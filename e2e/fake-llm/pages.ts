@@ -129,7 +129,8 @@ export function embeddingPage(extensionId: string): FixturePage {
   return {
     body: article(
       '自行嵌入面板的页面',
-      `<iframe id="forged" src="chrome-extension://${extensionId}/panel.html#forged"></iframe>`,
+      `<iframe id="forged" src="chrome-extension://${extensionId}/panel.html#forged"
+        onload="this.dataset.loaded = 'yes'"></iframe>`,
     ),
   };
 }
