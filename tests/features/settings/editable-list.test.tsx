@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListView } from '@/contract/rpc';
 import { EditableList } from '@/features/settings/editable-list';
 
@@ -105,11 +105,10 @@ describe('EditableList', () => {
     const auto = { id: 'auto', name: '自动' };
     const hidden = (item: Item) => item.id === 'auto';
     const asked: string[] = [];
-    const confirm = window.confirm;
-    window.confirm = (message?: string) => {
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation((message?: string) => {
       asked.push(message ?? '');
       return false;
-    };
+    });
     const removeFirst = () => {
       const buttons = () => [
         ...container.querySelectorAll<HTMLButtonElement>('li:first-child button'),
@@ -143,7 +142,7 @@ describe('EditableList', () => {
       expect(asked.at(-1)).toContain('「自动」');
       expect(asked.at(-1)).not.toContain('最后一个');
     } finally {
-      window.confirm = confirm;
+      confirm.mockRestore();
       act(() => root.unmount());
     }
   });
