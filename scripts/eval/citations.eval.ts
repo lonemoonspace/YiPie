@@ -15,6 +15,8 @@
 //   YIPIE_EVAL_RUNS         times to run each request (default: 1)
 //   YIPIE_EVAL_EXTRA_BODY   JSON merged into each request body
 //   YIPIE_EVAL_CONCURRENCY  requests at once (default: 2)
+//   YIPIE_EVAL_DELAY_MS     pause before each request (default: 0), for services
+//                           that sign out an account used without a break
 //
 // It prints a table and writes every answer to .output/citation-eval/.
 // Behind an HTTPS proxy, Node's fetch needs NODE_USE_ENV_PROXY=1 (Node 22.21 and later).
@@ -129,6 +131,8 @@ async function evaluate({ model, prompt, locale, page, run }: Job): Promise<Eval
   );
   const records: EvalRecord[] = [];
   const ask = async (kind: EvalKind, messages: ChatMessage[]) => {
+    const delay = Number(env.YIPIE_EVAL_DELAY_MS ?? '0') || 0;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     const started = Date.now();
     const base = { model, prompt: prompt.name, page: page.name, kind, run };
     try {
