@@ -716,6 +716,17 @@ button:focus-visible {
   color: var(--color-notice-bg);
 }
 
+/* The kind of page 「自动」 summarized the page as, above the answer. */
+.kind {
+  width: fit-content;
+  margin: 0 0 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 /* How many of the answer's quotes the page text has, under the answer. */
 .cite-summary {
   margin: 6px 0 0;

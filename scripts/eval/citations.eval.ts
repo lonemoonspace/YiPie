@@ -5,7 +5,8 @@
 //   YIPIE_EVAL_BASE_URL     OpenAI-compatible base URL (required)
 //   YIPIE_EVAL_MODELS       model names, comma-separated (required)
 //   YIPIE_EVAL_API_KEY      API key (leave out for a local service)
-//   YIPIE_EVAL_PROMPTS      built-in prompt ids to try (default: all three)
+//   YIPIE_EVAL_PROMPTS      built-in prompt ids to try (default: all three and
+//                           builtin-auto, the one that picks its own format)
 //   YIPIE_EVAL_PROMPT_FILE  JSON of other prompts to try instead, as
 //                           { "zh-Hans": [{ id, name, system, user }], "en": [...] }
 //                           (scripts/eval/baseline-v0.2.1.json holds v0.2.1's)
@@ -14,6 +15,8 @@
 //   YIPIE_EVAL_RUNS         times to run each request (default: 1)
 //   YIPIE_EVAL_EXTRA_BODY   JSON merged into each request body
 //   YIPIE_EVAL_CONCURRENCY  requests at once (default: 2)
+//   YIPIE_EVAL_DELAY_MS     pause before each request (default: 0), for services
+//                           that sign out an account used without a break
 //
 // It prints a table and writes every answer to .output/citation-eval/.
 // Behind an HTTPS proxy, Node's fetch needs NODE_USE_ENV_PROXY=1 (Node 22.21 and later).
@@ -23,6 +26,7 @@ import { expect, test } from 'vitest';
 import type { PromptConfig } from '@/contract/prompt-config';
 import type { Locale } from '@/contract/rpc-wire';
 import { buildChatRequest, type ChatMessage } from '@/domain/llm/request';
+import { autoPrompt } from '@/domain/prompt/auto-prompt';
 import { builtinPrompts } from '@/domain/prompt/default-prompt';
 import { conversationMessages, pageContent, promptValues } from '@/domain/prompt/messages';
 import {
@@ -55,7 +59,10 @@ async function loadPrompts(): Promise<Prompts> {
   const file = env.YIPIE_EVAL_PROMPT_FILE;
   const all: Prompts =
     file === undefined || file === ''
-      ? { 'zh-Hans': builtinPrompts('zh-Hans'), en: builtinPrompts('en') }
+      ? {
+          'zh-Hans': [...builtinPrompts('zh-Hans'), autoPrompt('zh-Hans')],
+          en: [...builtinPrompts('en'), autoPrompt('en')],
+        }
       : (JSON.parse(await readFile(file, 'utf8')) as Prompts);
   const wanted = list(env.YIPIE_EVAL_PROMPTS);
   if (wanted.length === 0) return all;
@@ -125,6 +132,8 @@ async function evaluate({ model, prompt, locale, page, run }: Job): Promise<Eval
   );
   const records: EvalRecord[] = [];
   const ask = async (kind: EvalKind, messages: ChatMessage[]) => {
+    const delay = Number(env.YIPIE_EVAL_DELAY_MS ?? '0') || 0;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     const started = Date.now();
     const base = { model, prompt: prompt.name, page: page.name, kind, run };
     try {

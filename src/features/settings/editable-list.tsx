@@ -37,6 +37,11 @@ interface EditableListProps<T extends { id: string }> {
   actions?: (item: T) => ReactNode;
   /** The form for `item`, or for a new item when it is null. */
   editor: (item: T | null, controls: EditorControls) => ReactNode;
+  /**
+   * Items of the view not shown, because they are not the user's to change
+   * (「自动」); they still count where the default goes after a removal.
+   */
+  hidden?: (item: T) => boolean;
 }
 
 /**
@@ -55,7 +60,10 @@ type Editing<T> = { kind: 'closed' } | { kind: 'new' } | { kind: 'edit'; id: str
  */
 export function EditableList<T extends { id: string }>(props: EditableListProps<T>) {
   const { kind, view, change, calls, nameOf } = props;
-  const { items, readOnly } = view;
+  const { readOnly } = view;
+  const all = view.items;
+  const hidden = props.hidden;
+  const items = hidden === undefined ? all : all.filter((item) => !hidden(item));
   const [editing, setEditing] = useState<Editing<T>>({ kind: 'closed' });
   const locked = props.busy || readOnly;
   const close = () => setEditing({ kind: 'closed' });
@@ -76,15 +84,15 @@ export function EditableList<T extends { id: string }>(props: EditableListProps<
   const remove = (item: T) => {
     const name = nameOf(item);
     const after = defaultAfterChange(
-      items,
+      all,
       view.defaultId,
-      items.filter((other) => other.id !== item.id),
+      all.filter((other) => other.id !== item.id),
     );
     const consequence = !after.fellBack
       ? ''
       : after.id === null
         ? t(`${kind}.confirmLast`)
-        : t(`${kind}.confirmFallback`, { name: nameIn(items, after.id) });
+        : t(`${kind}.confirmFallback`, { name: nameIn(all, after.id) });
     if (!window.confirm(`${t(`${kind}.confirmRemove`, { name })}${consequence}`)) return;
     void change(
       () => calls.remove(item.id),

@@ -6,6 +6,7 @@ import { requestOriginsAccess } from '@/platform/permissions/origin-access';
 import { callRpc } from '@/platform/rpc/client';
 import { downloadJson } from './download';
 import { createImportReader } from './import-reader';
+import { editablePrompts } from './prompt-section';
 
 type Ready = Extract<ImportPreview, { kind: 'ready' }>;
 
@@ -56,11 +57,11 @@ export function TransferSection() {
         const at = new Date();
         downloadJson(
           fileName(at),
-          buildConfigFile(models.items, prompts.items, { withCredentials, at }),
+          buildConfigFile(models.items, editablePrompts(prompts).items, { withCredentials, at }),
         );
         const counts = {
           models: String(models.items.length),
-          prompts: String(prompts.items.length),
+          prompts: String(editablePrompts(prompts).items.length),
         };
         setStatus(t(withCredentials ? 'transfer.exported' : 'transfer.exportedWithout', counts));
       })

@@ -229,23 +229,22 @@ test('the default prompt shapes the request, unknown placeholders included', asy
   expect(messages[0]?.content).toContain('一瞥是一个浏览器扩展');
 });
 
-test('without a prompt the panel says how to fix it', async ({
+test('with every prompt of the user removed, the panel summarizes with 「自动」', async ({
   context,
   server,
   serviceWorker,
   openPanel,
   panelFrame,
 }) => {
-  await useModel(serviceWorker, server, 'scenario:normal');
+  await useModel(serviceWorker, server, 'scenario:auto');
   await storePrompts(serviceWorker, []);
-  const before = server.requests.length;
 
   const { frame } = await openOn(context, server, openPanel, panelFrame);
 
-  await expect(frame.locator('main')).toHaveAttribute('data-problem', 'no-prompt');
-  await expect(frame.getByRole('alert')).toContainText('还没有 Prompt');
-  await expect(frame.getByRole('button', { name: '打开设置' })).toBeVisible();
-  expect(server.requests).toHaveLength(before);
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  await expect(frame.locator('.kind')).toHaveText('已按教程总结');
+  // One prompt: no menu to choose from.
+  await expect(frame.getByRole('combobox', { name: 'Prompt' })).toHaveCount(0);
 });
 
 test('the model menu makes another model the default and summarizes again with it', async ({
@@ -372,6 +371,37 @@ test('the prompt menu makes another built-in prompt the default and starts over 
     version: 1,
     data: { defaultPromptId: 'builtin-quick' },
   });
+});
+
+test('「自动」 is in the prompt menu, and its kind line becomes a label above the answer', async ({
+  context,
+  server,
+  serviceWorker,
+  openPanel,
+  panelFrame,
+}) => {
+  await useModel(serviceWorker, server, 'scenario:auto');
+  const { frame } = await openOn(context, server, openPanel, panelFrame);
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  const menu = frame.getByRole('combobox', { name: 'Prompt' });
+  await expect(menu.locator('option')).toHaveText(['网页总结', '速读', '深度笔记', '自动']);
+
+  await menu.selectOption({ label: '自动' });
+
+  await expect(frame.locator('main')).toHaveAttribute('data-phase', 'done');
+  const system = (lastRequest(server)?.body as { messages: { content: string }[] }).messages[0];
+  expect(system?.content).toContain('先判断这页属于哪一类');
+  await expect(frame.locator('.kind')).toHaveText('已按教程总结');
+  // The line is not part of the answer: the conclusion is its first block, the card.
+  const answer = frame.locator('article.answer');
+  await expect(answer).not.toContainText('类型');
+  await expect(answer.locator('> blockquote:first-child')).toHaveText('在页面里打开面板就能总结。');
+  await expect(answer.locator('li')).toHaveCount(1);
+  expect(await stored(serviceWorker, 'selection')).toMatchObject({
+    data: { defaultPromptId: 'builtin-auto' },
+  });
+  // Chosen, but never stored as one of the user's prompts.
+  expect(await stored(serviceWorker, 'prompt-configs')).toBeUndefined();
 });
 
 test('the menus follow defaults and a language changed elsewhere, and ask nothing again', async ({

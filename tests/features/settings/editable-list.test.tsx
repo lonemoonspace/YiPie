@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListView } from '@/contract/rpc';
 import { EditableList } from '@/features/settings/editable-list';
 
@@ -31,12 +31,24 @@ function Editor({ item }: { item: Item | null }) {
   );
 }
 
-function List({ items }: { items: Item[] }) {
+function List({
+  items,
+  kind = 'model',
+  defaultId,
+  hidden,
+}: {
+  items: Item[];
+  kind?: 'model' | 'prompt';
+  defaultId?: string;
+  hidden?: (item: Item) => boolean;
+}) {
   const never = () => new Promise<ListView<Item>>(() => undefined);
+  const view = viewOf(items);
   return (
     <EditableList<Item>
-      kind="model"
-      view={viewOf(items)}
+      kind={kind}
+      view={defaultId === undefined ? view : { ...view, defaultId }}
+      hidden={hidden}
       change={() => Promise.resolve(null)}
       busy={false}
       calls={{ remove: never, move: never, setDefault: never }}
@@ -82,5 +94,56 @@ describe('EditableList', () => {
     expect(after?.value).toBe('typed draft');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('别处被删除');
     act(() => root.unmount());
+  });
+
+  it('leaves hidden items out of the rows, but counts them where the default goes (「自动」)', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const a = { id: 'a', name: 'A' };
+    const b = { id: 'b', name: 'B' };
+    const auto = { id: 'auto', name: '自动' };
+    const hidden = (item: Item) => item.id === 'auto';
+    const asked: string[] = [];
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation((message?: string) => {
+      asked.push(message ?? '');
+      return false;
+    });
+    const removeFirst = () => {
+      const buttons = () => [
+        ...container.querySelectorAll<HTMLButtonElement>('li:first-child button'),
+      ];
+      act(() =>
+        buttons()
+          .find((button) => button.getAttribute('aria-expanded') !== null)
+          ?.click(),
+      );
+      act(() =>
+        buttons()
+          .find((button) => button.textContent === '删除')
+          ?.click(),
+      );
+    };
+    try {
+      // The hidden item is the default: removing another one moves nothing.
+      act(() =>
+        root.render(<List kind="prompt" items={[a, b, auto]} defaultId="auto" hidden={hidden} />),
+      );
+      expect([...container.querySelectorAll('li')].map((row) => row.textContent)).not.toContain(
+        '自动',
+      );
+      expect(container.querySelectorAll('li')).toHaveLength(2);
+      removeFirst();
+      expect(asked.at(-1)).not.toContain('默认');
+
+      // The last shown item is the default: the hidden one takes over.
+      act(() => root.render(<List kind="prompt" items={[a, auto]} hidden={hidden} />));
+      removeFirst();
+      expect(asked.at(-1)).toContain('「自动」');
+      expect(asked.at(-1)).not.toContain('最后一个');
+    } finally {
+      confirm.mockRestore();
+      act(() => root.unmount());
+    }
   });
 });
