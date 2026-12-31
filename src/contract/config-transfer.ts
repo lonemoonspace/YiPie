@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { ModelConfigDraft } from './model-config';
 import { PromptConfigDraft } from './prompt-config';
 
@@ -21,11 +21,13 @@ export const MAX_IMPORTED_ITEMS = 200;
  */
 export const ConfigImport = z
   .strictObject({
-    models: z.array(ModelConfigDraft).max(MAX_IMPORTED_ITEMS),
-    prompts: z.array(PromptConfigDraft).max(MAX_IMPORTED_ITEMS),
+    models: z.array(ModelConfigDraft).check(z.maxLength(MAX_IMPORTED_ITEMS)),
+    prompts: z.array(PromptConfigDraft).check(z.maxLength(MAX_IMPORTED_ITEMS)),
   })
-  .refine(
-    (input) => input.models.length + input.prompts.length > 0,
-    'An import must add at least one item.',
+  .check(
+    z.refine(
+      (input) => input.models.length + input.prompts.length > 0,
+      'An import must add at least one item.',
+    ),
   );
 export type ConfigImport = z.input<typeof ConfigImport>;

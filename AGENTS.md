@@ -17,7 +17,7 @@
 | `npm run build`          | 生产构建到 `.output/chrome-mv3`（Chrome「加载已解压的扩展」用这个目录）       |
 | `npm run build:e2e`      | E2E 构建到 `.output/chrome-mv3-e2e`：多了对 127.0.0.1 的主机权限与触发入口   |
 | `npm run check:manifest` | 比对构建产物的 manifest 与计划附录 C（先 build）                              |
-| `npm run check:bundle`   | 按入口检查计划 §9 的体积预算，写出 `.output/bundle-report.json`（先 build）   |
+| `npm run check:bundle`   | 按入口检查计划 §9 的体积预算、列出各项还剩多少，写出 `.output/bundle-report.json`（先 build） |
 | `npm run check:models`   | 对照公开目录 models.dev，核对新手引导推荐的模型还在服务（要联网，不要 Key；发版前手动跑，不进 CI） |
 | `npm run zip`            | 构建并打包到 `.output/yipie-<版本>-chrome.zip`（发版用）                      |
 | `npm run verify:release` | 按计划 §4.7 第 6 步检查发布包（先 zip）：版本、权限、无 source map / `.env` / 测试残留 / E2E 钩子，且 zip 与构建目录一致 |
@@ -48,6 +48,7 @@ scripts/         check-manifest.ts、check-bundle-budget.ts、check-models.ts；
 - **单一写入口**：只有 `src/platform/storage/**` 能引用 `wxt-store.ts`。其它代码通过 repo（`createRepo(...).update`）写入，写入都在 SW 的唯一写队列里执行。扩展页面要改数据就发 RPC，不要自己写存储。
 - **SW 不含界面**：background 入口不能引用 `features/**`；contract / domain / platform / background 不能在运行时引用 `react`、`react-dom`（`import type` 可以）。React 只出现在 features 和扩展页面入口里。
 - **内容脚本只带外壳、提取与定位**：`src/entrypoints/injected.ts`、`platform/panel-host/**`、`platform/extract/**`、`platform/locate/**`、`platform/rpc/lite-client.ts` 不能在运行时引用 React、zod、`platform/storage`、`platform/llm`、`platform/settings`、`features`，也不能在运行时引用 contract 下定义 schema 的文件（一个常量就会把 zod 带进来）；只有 `@/contract/rpc-wire`、`@/contract/commands` 这两个纯常量文件例外，其余只能 `import type`。
+- **schema 用 `zod/mini`**（计划 §9）：写 `import * as z from 'zod/mini'`，`zod` 的其它入口（`zod`、`zod/v4`、`zod/v3`、`zod/locales` 等）ESLint 都拦（完整的 zod 一处引用就让 SW 和扩展页面各多约 60 kB）。写法是函数而不是链式：`z._default(z.string(), '')`、`z.optional(X)`、`z.string().check(z.trim(), z.minLength(1))`，`check` 里按先后顺序执行。它自己的报错只有一句「Invalid input」：要写进回复或日志的，经 `contract/issues.ts` 的 `describeIssues`，不要直接显示 `error.message`（那是一大段 JSON）。
 - **消息表按上下文拆分**（计划 §9、§4.5）：扩展页面用 `@/domain/i18n` 的 `t`（全部消息）；SW 会运行的代码用 `@/domain/i18n/background`，内容脚本用 `@/domain/i18n/content`，各自的 `t` 只认自己那张表的键名。新文案放进用到它的上下文的表，中英文各一条（`domain/i18n/{zh,en}/{background,content,pages}.ts`；英文表用 `satisfies` 对齐中文表的键，单测另核对参数一致）。ESLint 拦整张表进入 SW 会运行的代码（platform、background 入口、domain/prompt）与内容脚本；check:bundle 另查 `background.js`、`injected.js` 里有没有扩展页面的键名。
 - **界面语言**（计划 §4.7）：设置里的 `interfaceLanguage` 可以是 `auto`，由后台按 `i18n.getUILanguage()` 解析成 `zh-Hans` / `en`（`domain/i18n/locale.ts`），其它上下文只拿解析后的 `locale`：设置页经 `settings.get`、面板经 `settings.current`、内容脚本经注入槽与 `content.hello`。每个上下文的 `t` 有自己的当前语言，由 `setLocale` 设置；SW 在第一次读完设置之前不处理 RPC，设置变了就换语言并改右键菜单标题。浏览器自己显示的名称、描述、图标标题与快捷键说明走 `public/_locales`，跟随浏览器语言，没有对应语言时用英文（`default_locale: en`），不受设置影响。
 - **内容脚本可能比扩展活得久**：扩展更新或重载后，旧版本的内容脚本留在已注入的页面里、与扩展断开，再次注入的脚本在新的隔离世界里。挂在 `globalThis` 上的重复注入保护要记下创建它的 runtime，换了就重建；页面里旧版本留下的宿主由新宿主移除（`platform/panel-host/orphan.ts`）。
@@ -64,7 +65,7 @@ scripts/         check-manifest.ts、check-bundle-budget.ts、check-models.ts；
 - 覆盖无法识别的值之前，repo 会先把原值备份到 `<area>:quarantine:<key>`（每个 key 保留最近 3 份）。
 - 存储里的版本比代码新：只读，repo 拒绝写入。列表只读时，它的默认项也不能改（`setDefault` 同样拒绝）。
 - **加字段**：给默认值，不升版本（schema 用 `z.looseObject`，未知字段原样保留）。**改名、删字段、改语义**：升版本，在 `RecordDefinition.upgrade` 里写纯函数升级，并补幂等测试。
-- patch schema 逐字段 `.optional()`，不要从存储 schema `.partial()` 派生：那样会带上默认值，保存一个字段就会静默重置其它字段。编辑表单只发送改过的字段（`domain/patch.ts` 的 `changedFields`），别的标签页同时改的字段不会被改回去。
+- patch schema 逐字段 `z.optional()`，不要用 `z.partial()` 从存储 schema 派生：那样会带上默认值，保存一个字段就会静默重置其它字段。编辑表单只发送改过的字段（`domain/patch.ts` 的 `changedFields`），别的标签页同时改的字段不会被改回去。
 - **列表记录**用 `createListRepo`（`platform/storage/list-repo.ts`）：一行通不过 schema、或者 id 与前面的行重复，就放进 `unrecognized`，不参与业务、界面不显示，写回时原样放在已识别的行之后。只有整个值不是数组才算 invalid。
 - 设置页的列表（`useConfigList`）监听自己的存储键与默认项 `local:selection`，别处（导入、别的标签页）改了就重读；编辑表单从打开时的那一版取值并据此算改动（`editable-list.tsx` 的 `original`），列表重读不会把别处的改动当成用户的修改发回去。
 - **几条记录一起变**（列表与默认项）时，在一个 `queue(...)` 任务里依次调用各自的 `updateUnqueued`。在队列任务之外调用它，写入会交错、丢更新。

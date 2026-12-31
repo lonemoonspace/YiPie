@@ -1,4 +1,5 @@
-import type { z } from 'zod';
+import type * as z from 'zod/mini';
+import { describeIssues } from '@/contract/issues';
 import { StorageEnvelope, type StorageKey } from '@/contract/storage';
 import { quarantine } from './quarantine';
 import type { Queue } from './tx';
@@ -8,7 +9,7 @@ export interface RecordDefinition<T> {
   key: StorageKey;
   /** Schema version written into the envelope. */
   version: number;
-  schema: z.ZodType<T>;
+  schema: z.ZodMiniType<T>;
   /** Value shown when the key is missing or unreadable; must return a fresh object. */
   defaults: () => T;
   /**
@@ -145,7 +146,7 @@ export function interpret<T>(definition: RecordDefinition<T>, raw: unknown): Rea
     }) as const;
 
   const envelope = StorageEnvelope.safeParse(raw);
-  if (!envelope.success) return invalid('malformed-envelope', describe(envelope.error));
+  if (!envelope.success) return invalid('malformed-envelope', describeIssues(envelope.error));
 
   const { version } = envelope.data;
   if (version > definition.version) {
@@ -173,15 +174,8 @@ export function interpret<T>(definition: RecordDefinition<T>, raw: unknown): Rea
   }
 
   const parsed = definition.schema.safeParse(data);
-  if (!parsed.success) return invalid('schema-mismatch', describe(parsed.error));
+  if (!parsed.success) return invalid('schema-mismatch', describeIssues(parsed.error));
   return { status: 'ok', value: parsed.data };
-}
-
-function describe(error: z.ZodError): string[] {
-  return error.issues.map((issue) => {
-    const path = issue.path.map(String).join('.');
-    return path ? `${path}: ${issue.message}` : issue.message;
-  });
 }
 
 /** The version an envelope says it was written with; `NaN` for anything else. */

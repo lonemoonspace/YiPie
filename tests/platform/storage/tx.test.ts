@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { createRepo } from '@/platform/storage/repo';
 import { createQueue, type Queue } from '@/platform/storage/tx';
 import { createMemoryStore } from '../../helpers/memory-store';
 
-const Counter = z.object({ count: z.number().int() });
+const Counter = z.object({ count: z.int() });
 
 function incrementConcurrently(queue: Queue, times: number) {
   const store = createMemoryStore();

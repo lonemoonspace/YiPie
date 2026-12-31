@@ -190,6 +190,7 @@ describe('RPC dispatcher', () => {
   });
 
   it('reports handler failures and contract-breaking output as internal errors', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const throwing = setup({ 'settings.get': () => Promise.reject(new Error('disk on fire')) });
     expect(await throwing.dispatch(request('settings.get'), OPTIONS)).toEqual({
       ok: false,
@@ -199,9 +200,30 @@ describe('RPC dispatcher', () => {
     const lying = setup({
       'settings.get': () => Promise.resolve({ ...view, status: 'weird' } as never),
     });
-    expect(await lying.dispatch(request('settings.get'), OPTIONS)).toMatchObject({
+    expect(await lying.dispatch(request('settings.get'), OPTIONS)).toEqual({
       ok: false,
-      error: { code: 'internal' },
+      error: { code: 'internal', message: 'status: expected ok | missing | invalid' },
+    });
+    // The log says it as well: what the schema throws is only "Invalid input".
+    expect(log.mock.lastCall?.slice(1, 4)).toEqual([
+      'settings.get',
+      'failed:',
+      'status: expected ok | missing | invalid',
+    ]);
+    log.mockRestore();
+  });
+
+  it('says what is wrong with the input, field by field', async () => {
+    const { dispatch } = setup();
+
+    expect(
+      await dispatch(request('settings.patch', { theme: 'neon', autoSummarize: 1 }), OPTIONS),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: 'bad-request',
+        message: 'theme: expected system | light | dark; autoSummarize: expected boolean',
+      },
     });
   });
 });

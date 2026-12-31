@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import type { StorageKey } from '@/contract/storage';
 import { createListRepo, splitRows, type ListDefinition } from '@/platform/storage/list-repo';
 import { readQuarantine } from '@/platform/storage/quarantine';
@@ -10,9 +10,9 @@ import { createMemoryStore } from '../../helpers/memory-store';
 const KEY: StorageKey = 'local:things';
 
 const Thing = z.looseObject({
-  id: z.string().min(1),
-  label: z.string().default(''),
-  size: z.number().int().default(1),
+  id: z.string().check(z.minLength(1)),
+  label: z._default(z.string(), ''),
+  size: z._default(z.int(), 1),
 });
 type Thing = z.infer<typeof Thing>;
 

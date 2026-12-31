@@ -5,6 +5,7 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pages } from '../src/domain/i18n/zh/pages.ts';
 import {
+  budgetLines,
   categorize,
   evaluateBundle,
   formatKb,
@@ -35,6 +36,11 @@ for (const file of files) {
   );
 }
 console.log(`${formatKb(report.totals.total).padStart(12)}  total`);
+console.log(
+  `预算（§9）：\n${budgetLines(report.budgets)
+    .map((line) => `  ${line}`)
+    .join('\n')}`,
+);
 
 await writeFile('.output/bundle-report.json', `${JSON.stringify({ files, ...report }, null, 2)}\n`);
 

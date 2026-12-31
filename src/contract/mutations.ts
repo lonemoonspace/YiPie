@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * Inputs of the list changes (docs/development-plan.md §4.3, decision 1):
@@ -7,7 +7,7 @@ import { z } from 'zod';
  * and writes it back inside its write queue, so a row added meanwhile by
  * another page can never be overwritten.
  */
-export const ItemId = z.string().min(1).max(200);
+export const ItemId = z.string().check(z.minLength(1), z.maxLength(200));
 
 export const MOVE_DIRECTIONS = ['up', 'down'] as const;
 export const MoveDirection = z.enum(MOVE_DIRECTIONS);
@@ -20,6 +20,6 @@ export const MoveInput = z.strictObject({ id: ItemId, direction: MoveDirection }
 
 export const SetDefaultInput = z.strictObject({ id: ItemId });
 
-export function updateInput<Patch extends z.ZodType>(patch: Patch) {
+export function updateInput<Patch extends z.ZodMiniType>(patch: Patch) {
   return z.strictObject({ id: ItemId, patch });
 }

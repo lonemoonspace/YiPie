@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /** Every persisted key names its storage area, the way WXT storage expects. */
 export type StorageKey = `local:${string}` | `session:${string}`;
@@ -9,7 +9,7 @@ export type StorageKey = `local:${string}` | `session:${string}`;
  * on another key's (docs/development-plan.md §7).
  */
 export const StorageEnvelope = z.object({
-  version: z.number().int().positive(),
+  version: z.int().check(z.positive()),
   data: z.unknown(),
 });
 export type StorageEnvelope = z.infer<typeof StorageEnvelope>;

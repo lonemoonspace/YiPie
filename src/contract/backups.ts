@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { GENERAL_SETTINGS_KEY } from './general-settings';
 import { MODEL_CONFIGS_KEY } from './model-config';
 import { PROMPT_CONFIGS_KEY } from './prompt-config';
