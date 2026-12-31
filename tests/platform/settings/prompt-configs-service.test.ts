@@ -9,6 +9,8 @@ import {
   builtinPrompt,
   builtinPrompts,
 } from '@/domain/prompt/default-prompt';
+import { AUTO_PROMPT_ID } from '@/domain/prompt/auto-kind';
+import { autoPrompt } from '@/domain/prompt/auto-prompt';
 import { createModelConfigsService } from '@/platform/settings/model-configs-service';
 import { createPromptConfigsService } from '@/platform/settings/prompt-configs-service';
 import { ReadOnlyRecordError, createQueue, readQuarantine } from '@/platform/storage';
@@ -24,13 +26,15 @@ function setup(stored: Record<string, unknown> = {}) {
 
 const draft = (fields: Record<string, unknown>) => PromptConfigDraft.parse(fields);
 const terse = { id: 'terse', name: '一句话', system: '', user: '一句话总结：{{content}}' };
+/** 「自动」, after every list: never stored (domain/prompt/auto-kind). */
+const auto = autoPrompt('zh-Hans');
 
 describe('prompts: the built-in prompts', () => {
   it('is the list, and the default, until the list is first written', async () => {
     const { prompts, store } = setup();
 
     expect(await prompts.list()).toMatchObject({
-      items: builtinPrompts('zh-Hans'),
+      items: [...builtinPrompts('zh-Hans'), auto],
       defaultId: BUILTIN_PROMPT_ID,
       status: 'missing',
     });
@@ -38,6 +42,7 @@ describe('prompts: the built-in prompts', () => {
       BUILTIN_PROMPT_ID,
       QUICK_PROMPT_ID,
       NOTES_PROMPT_ID,
+      AUTO_PROMPT_ID,
     ]);
     expect(store.dump()).toEqual({});
   });
@@ -64,11 +69,13 @@ describe('prompts: the built-in prompts', () => {
       locale: () => locale,
     });
 
-    expect((await prompts.list()).items).toEqual(builtinPrompts('en'));
+    expect((await prompts.list()).items).toEqual([...builtinPrompts('en'), autoPrompt('en')]);
     await prompts.add(draft({ name: 'Terse', user: '{{content}}' }));
 
     locale = 'zh-Hans';
     expect((await prompts.list()).items.slice(0, 3)).toEqual(builtinPrompts('en'));
+    // 「自动」 is never stored, so it follows the language of the moment.
+    expect((await prompts.list()).items.at(-1)).toEqual(auto);
   });
 
   it('can be edited like any other prompt', async () => {
@@ -77,7 +84,7 @@ describe('prompts: the built-in prompts', () => {
     const view = await prompts.update(BUILTIN_PROMPT_ID, { user: '{{content}}' });
 
     expect(view.items[0]).toEqual({ ...builtinPrompt('zh-Hans'), user: '{{content}}' });
-    expect(view.items.slice(1)).toEqual(builtinPrompts('zh-Hans').slice(1));
+    expect(view.items.slice(1)).toEqual([...builtinPrompts('zh-Hans').slice(1), auto]);
   });
 
   it('does not come back once the user has removed every prompt', async () => {
@@ -85,12 +92,17 @@ describe('prompts: the built-in prompts', () => {
     await prompts.remove(QUICK_PROMPT_ID);
     await prompts.remove(NOTES_PROMPT_ID);
 
+    // 「自动」 stays, so there is always a prompt to summarize with.
     expect(await prompts.remove(BUILTIN_PROMPT_ID)).toMatchObject({
-      items: [],
-      defaultId: null,
+      items: [auto],
+      defaultId: AUTO_PROMPT_ID,
       defaultFellBack: true,
     });
-    expect(await prompts.list()).toMatchObject({ items: [], defaultId: null, status: 'ok' });
+    expect(await prompts.list()).toMatchObject({
+      items: [auto],
+      defaultId: AUTO_PROMPT_ID,
+      status: 'ok',
+    });
     expect(store.dump()[PROMPT_CONFIGS_KEY]).toEqual({ version: 1, data: [] });
   });
 
@@ -100,7 +112,7 @@ describe('prompts: the built-in prompts', () => {
 
     expect(await prompts.list()).toMatchObject({
       status: 'invalid',
-      items: builtinPrompts('zh-Hans'),
+      items: [...builtinPrompts('zh-Hans'), auto],
       defaultId: BUILTIN_PROMPT_ID,
     });
 
@@ -120,7 +132,7 @@ describe('prompts: the list', () => {
       [PROMPT_CONFIGS_KEY]: { version: 1, data: [dirty, terse] },
     });
 
-    expect(await prompts.list()).toMatchObject({ items: [terse], unrecognized: 1 });
+    expect(await prompts.list()).toMatchObject({ items: [terse, auto], unrecognized: 1 });
     await prompts.update('terse', { name: '更短' });
 
     expect(store.dump()[PROMPT_CONFIGS_KEY]).toEqual({
@@ -165,7 +177,7 @@ describe('prompts written by a newer version', () => {
 
     expect(await prompts.list()).toMatchObject({
       readOnly: true,
-      items: [builtinPrompt('zh-Hans'), terse],
+      items: [builtinPrompt('zh-Hans'), terse, auto],
     });
     await expect(prompts.setDefault('terse')).rejects.toBeInstanceOf(ReadOnlyRecordError);
     expect(store.dump()).toEqual(stored);
@@ -210,7 +222,41 @@ describe('prompts: importing', () => {
       NOTES_PROMPT_ID,
       'p-1',
       'p-2',
+      AUTO_PROMPT_ID,
     ]);
     expect(view.defaultId).toBe(BUILTIN_PROMPT_ID);
+  });
+});
+
+describe('prompts: 「自动」', () => {
+  it('can be the default, which is stored, while the list itself is not written', async () => {
+    const { prompts, store } = setup();
+
+    expect(await prompts.setDefault(AUTO_PROMPT_ID)).toMatchObject({ defaultId: AUTO_PROMPT_ID });
+    expect(await prompts.list()).toMatchObject({ defaultId: AUTO_PROMPT_ID });
+    expect(store.dump()[PROMPT_CONFIGS_KEY]).toBeUndefined();
+    expect(store.dump()[SELECTION_KEY]).toMatchObject({
+      data: { defaultPromptId: AUTO_PROMPT_ID },
+    });
+  });
+
+  it('stays the default when the stored prompts change', async () => {
+    const { prompts } = setup();
+    await prompts.setDefault(AUTO_PROMPT_ID);
+
+    await prompts.remove(BUILTIN_PROMPT_ID);
+    expect(await prompts.add(draft({ name: 'n', user: '{{content}}' }))).toMatchObject({
+      defaultId: AUTO_PROMPT_ID,
+      defaultFellBack: false,
+    });
+  });
+
+  it('cannot be changed, moved or removed', async () => {
+    const { prompts, store } = setup();
+
+    await expect(prompts.update(AUTO_PROMPT_ID, { name: 'x' })).rejects.toThrow();
+    await expect(prompts.move(AUTO_PROMPT_ID, 'up')).rejects.toThrow();
+    await expect(prompts.remove(AUTO_PROMPT_ID)).rejects.toThrow();
+    expect(store.dump()).toEqual({});
   });
 });
