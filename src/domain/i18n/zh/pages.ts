@@ -165,6 +165,8 @@ export const pages = {
   'prompt.unnamed': '未命名',
   'prompt.name': '名称',
   'prompt.name.hint': '在设置页里区分不同的 Prompt',
+  'prompt.autoDefault':
+    '现在默认用的是「自动」：按网页的类型选格式。它不在这个列表里，可以在面板的 Prompt 菜单里换成别的。',
   'prompt.system': '系统模板',
   'prompt.system.hint': '作为 system 消息发送；渲染后为空时不发送',
   'prompt.user': '用户模板',

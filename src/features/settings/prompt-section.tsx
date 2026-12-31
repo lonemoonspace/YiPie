@@ -22,22 +22,26 @@ const calls: ListCalls<PromptConfig> = {
  * panel's menu, but is not the user's to change, so it is not shown here.
  */
 export function editablePrompts(view: ListView<PromptConfig>): ListView<PromptConfig> {
-  return { ...view, items: view.items.filter((prompt) => prompt.id !== AUTO_PROMPT_ID) };
+  return { ...view, items: view.items.filter((prompt) => !isAuto(prompt)) };
 }
+
+const isAuto = (prompt: PromptConfig) => prompt.id === AUTO_PROMPT_ID;
 
 const nameOf = (prompt: PromptConfig) => prompt.name.trim() || t('prompt.unnamed');
 
 /** Prompts: a list with a default, edited only here (docs/development-plan.md §4.3). */
 export function PromptSection() {
   const list = useConfigList(loadPrompts, PROMPT_CONFIGS_KEY);
-  const view = list.view === null ? null : editablePrompts(list.view);
-  const { change } = list;
+  const { view, change } = list;
   const busy = list.status.kind === 'busy';
 
   return (
     <section className="card" aria-labelledby="prompt-heading">
       <h2 id="prompt-heading">{t('prompt.section')}</h2>
       <p className="intro">{t('prompt.intro')}</p>
+      {view?.defaultId === AUTO_PROMPT_ID ? (
+        <p className="intro">{t('prompt.autoDefault')}</p>
+      ) : null}
       {list.loadError !== null ? (
         <p role="alert" className="notice">
           {t('settings.loadFailed', { detail: list.loadError })}
@@ -52,11 +56,12 @@ export function PromptSection() {
           busy={busy}
           calls={calls}
           nameOf={nameOf}
+          hidden={isAuto}
           details={(prompt) => (
             <span className="preview">
               {distinctiveLine(
                 prompt,
-                view.items.filter((other) => other.id !== prompt.id),
+                editablePrompts(view).items.filter((other) => other.id !== prompt.id),
               )}
             </span>
           )}
