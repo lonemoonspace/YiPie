@@ -1,4 +1,3 @@
-import { editablePrompts } from './prompt-section';
 import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { MAX_IMPORTED_ITEMS } from '@/contract/config-transfer';
 import { buildConfigFile, type ImportPreview } from '@/domain/config-transfer';
@@ -7,6 +6,7 @@ import { requestOriginsAccess } from '@/platform/permissions/origin-access';
 import { callRpc } from '@/platform/rpc/client';
 import { downloadJson } from './download';
 import { createImportReader } from './import-reader';
+import { editablePrompts } from './prompt-section';
 
 type Ready = Extract<ImportPreview, { kind: 'ready' }>;
 

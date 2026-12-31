@@ -2,7 +2,7 @@ import { PROMPT_CONFIGS_KEY, type PromptConfig } from '@/contract/prompt-config'
 import type { ListView } from '@/contract/rpc';
 import { t } from '@/domain/i18n';
 import { changedFields } from '@/domain/patch';
-import { AUTO_PROMPT_ID } from '@/domain/prompt/default-prompt';
+import { AUTO_PROMPT_ID } from '@/domain/prompt/auto-kind';
 import { distinctiveLine } from '@/domain/prompt-form';
 import { callRpc } from '@/platform/rpc/client';
 import { EditableList, type ListCalls } from './editable-list';

@@ -6,7 +6,8 @@ import {
 } from '@/contract/prompt-config';
 import type { ParsedPromptConfigDraft } from '@/contract/rpc';
 import type { Locale } from '@/contract/rpc-wire';
-import { autoPrompt, builtinPrompts } from '@/domain/prompt/default-prompt';
+import { autoPrompt } from '@/domain/prompt/auto-prompt';
+import { builtinPrompts } from '@/domain/prompt/default-prompt';
 import type { Queue, StorageLike } from '@/platform/storage';
 import { createConfigListService, type ConfigListService } from './config-list-service';
 

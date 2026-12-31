@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StorageKey } from '@/contract/storage';
 import { MODEL_CONFIGS_KEY, ModelConfigDraft } from '@/contract/model-config';
 import { PROMPT_CONFIGS_KEY, PromptConfigDraft } from '@/contract/prompt-config';
+import { SELECTION_KEY } from '@/contract/selection';
 import { ImportHalfDoneError, createConfigImport } from '@/platform/settings/config-import';
 import { createModelConfigsService } from '@/platform/settings/model-configs-service';
 import { createPromptConfigsService } from '@/platform/settings/prompt-configs-service';
@@ -43,6 +44,38 @@ describe('config import', () => {
     expect(view.prompts.items.at(-2)).toMatchObject({ name: '一句话' });
     expect(store.dump()[MODEL_CONFIGS_KEY]).toBeDefined();
     expect(store.dump()[PROMPT_CONFIGS_KEY]).toBeDefined();
+  });
+
+  it('writes nothing when the prompts are only 「自动」 and a newer version wrote the defaults', async () => {
+    // Appending to an empty list keeps 「自动」 the default, which writes the
+    // selection: refused before the models are written (PR #110 review).
+    const selection = { version: 2, data: { defaultModelId: null, defaultPromptId: null } };
+    const stored = {
+      [PROMPT_CONFIGS_KEY]: { version: 1, data: [] },
+      [SELECTION_KEY]: selection,
+    };
+    const { importConfig, store } = setup(stored);
+
+    await expect(importConfig({ models: [model], prompts: [prompt] })).rejects.toBeInstanceOf(
+      ReadOnlyRecordError,
+    );
+    expect(store.dump()).toEqual(stored);
+  });
+
+  it('appends to an empty prompt list whose default already is 「自动」, the defaults read-only', async () => {
+    const selection = {
+      version: 2,
+      data: { defaultModelId: null, defaultPromptId: 'builtin-auto' },
+    };
+    const { importConfig, store } = setup({
+      [PROMPT_CONFIGS_KEY]: { version: 1, data: [] },
+      [SELECTION_KEY]: selection,
+    });
+
+    const view = await importConfig({ models: [model], prompts: [prompt] });
+
+    expect(view.prompts.defaultId).toBe('builtin-auto');
+    expect(store.dump()[SELECTION_KEY]).toEqual(selection);
   });
 
   it('writes nothing when one list refuses, so trying again adds nothing twice', async () => {

@@ -26,7 +26,8 @@ import { expect, test } from 'vitest';
 import type { PromptConfig } from '@/contract/prompt-config';
 import type { Locale } from '@/contract/rpc-wire';
 import { buildChatRequest, type ChatMessage } from '@/domain/llm/request';
-import { autoPrompt, builtinPrompts } from '@/domain/prompt/default-prompt';
+import { autoPrompt } from '@/domain/prompt/auto-prompt';
+import { builtinPrompts } from '@/domain/prompt/default-prompt';
 import { conversationMessages, pageContent, promptValues } from '@/domain/prompt/messages';
 import {
   formatTable,

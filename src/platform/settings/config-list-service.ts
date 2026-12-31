@@ -225,11 +225,21 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
     removeAllUnqueued: (ids) =>
       changeUnqueued((items) => items.filter((item) => !ids.includes(item.id)), null),
     // Appending never moves the default (`defaultAfterChange`), so the list
-    // is the only record an append writes.
+    // is the only record an append writes, with one exception: a list that
+    // is empty but for the fixed items, whose default is a fixed item only by
+    // being first. The new first item would take over, so the default is
+    // pinned to the fixed one, which writes the selection too (PR #110 review).
     async assertAppendableUnqueued() {
       const read = await rows.read();
       if (read.status === 'invalid' && read.readOnly) {
         throw new ReadOnlyRecordError(options.list.key, storedVersionOf(read.raw));
+      }
+      const fixed = options.fixed?.() ?? [];
+      if (fixed.length === 0 || read.value.items.length > 0) return;
+      const choice = await selection.read();
+      const pinned = fixed.some((item) => item.id === choice.value[field]);
+      if (!pinned && choice.status === 'invalid' && choice.readOnly) {
+        throw new ReadOnlyRecordError(SELECTION_KEY, storedVersionOf(choice.raw));
       }
     },
     update: (id, patch) => change((items) => updateItem(items, id, patch), id),

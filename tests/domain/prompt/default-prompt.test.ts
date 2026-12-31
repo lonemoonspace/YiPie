@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PromptConfig, PromptConfigDraft } from '@/contract/prompt-config';
 import {
-  AUTO_KINDS,
-  AUTO_KINDS_EN,
-  AUTO_PROMPT_ID,
-  AUTO_SYSTEM_TEMPLATE,
-  AUTO_SYSTEM_TEMPLATE_EN,
   BUILTIN_PROMPT_ID,
   SUMMARY_SYSTEM_TEMPLATE,
   SUMMARY_SYSTEM_TEMPLATE_EN,
@@ -13,11 +8,16 @@ import {
   SUMMARY_USER_TEMPLATE_EN,
   NOTES_PROMPT_ID,
   QUICK_PROMPT_ID,
-  autoPrompt,
   builtinPrompt,
   builtinPrompts,
   summaryTemplates,
 } from '@/domain/prompt/default-prompt';
+import { AUTO_KINDS, AUTO_KINDS_EN, AUTO_PROMPT_ID } from '@/domain/prompt/auto-kind';
+import {
+  AUTO_SYSTEM_TEMPLATE,
+  AUTO_SYSTEM_TEMPLATE_EN,
+  autoPrompt,
+} from '@/domain/prompt/auto-prompt';
 import { CITATION } from '@/domain/citation';
 import { unknownPlaceholders, usesVariable } from '@/domain/prompt/render';
 

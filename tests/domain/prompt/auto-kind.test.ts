@@ -47,6 +47,18 @@ describe('answerKind', () => {
     expect(answerKind('类型：教程\n', true)).toEqual({ kind: 'tutorial', text: '' });
     expect(answerKind('> 结论还没写完', true)).toEqual({ kind: null, text: '> 结论还没写完' });
     expect(answerKind('Kindness', true)).toEqual({ kind: null, text: 'Kindness' });
+    expect(answerKind('类型： **教', true)).toEqual({ kind: null, text: '' });
+    expect(answerKind('Kind: **Tutorial**', true)).toEqual({ kind: null, text: '' });
+  });
+
+  it('shows a first line at once when what follows the colon is no kind (PR #110 review)', () => {
+    for (const line of [
+      'Kind: MIT license is a permissive license',
+      '类型：这里介绍了三种实现方式',
+      '类型：教程很长',
+    ]) {
+      expect(answerKind(line, true)).toEqual({ kind: null, text: line });
+    }
   });
 
   it('shows a finished first line that only looked like the start of one', () => {

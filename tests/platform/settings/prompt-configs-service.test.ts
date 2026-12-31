@@ -3,14 +3,14 @@ import { MODEL_CONFIGS_KEY } from '@/contract/model-config';
 import { PROMPT_CONFIGS_KEY, PromptConfigDraft } from '@/contract/prompt-config';
 import { SELECTION_KEY } from '@/contract/selection';
 import {
-  AUTO_PROMPT_ID,
   BUILTIN_PROMPT_ID,
   NOTES_PROMPT_ID,
   QUICK_PROMPT_ID,
-  autoPrompt,
   builtinPrompt,
   builtinPrompts,
 } from '@/domain/prompt/default-prompt';
+import { AUTO_PROMPT_ID } from '@/domain/prompt/auto-kind';
+import { autoPrompt } from '@/domain/prompt/auto-prompt';
 import { createModelConfigsService } from '@/platform/settings/model-configs-service';
 import { createPromptConfigsService } from '@/platform/settings/prompt-configs-service';
 import { ReadOnlyRecordError, createQueue, readQuarantine } from '@/platform/storage';

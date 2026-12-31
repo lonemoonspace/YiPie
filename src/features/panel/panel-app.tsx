@@ -366,6 +366,7 @@ const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) 
           <p>{turn.reasoning}</p>
         </details>
       ) : null}
+      {kind !== null ? <p className="kind">{t(`panel.kind.${kind}`)}</p> : null}
       {streaming && text === '' && turn.reasoning === '' ? (
         // Nothing has arrived yet: lines where the answer will be.
         <div className="placeholder" aria-hidden="true">
@@ -374,7 +375,6 @@ const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) 
           <span />
         </div>
       ) : null}
-      {kind !== null ? <p className="kind">{t(`panel.kind.${kind}`)}</p> : null}
       {text !== '' ? (
         // Built by renderMarkdown, which escapes raw HTML and drops unsafe
         // links and every image (docs/development-plan.md §8).

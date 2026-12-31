@@ -176,7 +176,7 @@ export const pages = {
   'prompt.name': 'Name',
   'prompt.name.hint': 'Tells your prompts apart on the settings page',
   'prompt.autoDefault':
-    "Auto is the default now: it picks the format by the kind of page. It is not in this list; you can switch to another prompt in the panel's Prompt menu.",
+    "Auto is the default now: it picks the format by the kind of page. It is not in this list; to switch back, open the menu of a prompt below and choose Make default, or pick one in the panel's Prompt menu.",
   'prompt.system': 'System template',
   'prompt.system.hint': 'Sent as the system message; not sent when it renders empty',
   'prompt.user': 'User template',
