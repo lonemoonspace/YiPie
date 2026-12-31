@@ -17,7 +17,7 @@ describe('describeIssues', () => {
     ['a wrong type', { streamUsage: 'yes' }, 'streamUsage: expected boolean'],
     ['a field that is missing', { model: undefined }, 'model: expected string'],
     ['an address that is not http(s)', { baseURL: 'ftp://x' }, 'baseURL: not a valid url'],
-    ['text that is too short', { model: ' ' }, 'model: expected at least 1 characters'],
+    ['text that is too short', { model: ' ' }, 'model: expected at least 1 character'],
     ['a number out of range', { contextWindow: 0 }, 'contextWindow: expected more than 0'],
     ['a fraction', { contextWindow: 1.5 }, 'contextWindow: expected int'],
     [
@@ -25,7 +25,8 @@ describe('describeIssues', () => {
       { menuModels: Array.from({ length: 51 }, (_, index) => `m${index}`) },
       'menuModels: expected at most 50 items',
     ],
-    ['a field the contract does not know', { id: 'x', at: 1 }, 'unknown field id, at'],
+    ['a field the contract does not know', { id: 'x' }, 'unknown field id'],
+    ['more of them', { id: 'x', at: 1 }, 'unknown fields id, at'],
     [
       'a rule of our own, in its own words',
       { headers: { Cookie: 'a=b' } },
@@ -45,9 +46,12 @@ describe('describeIssues', () => {
   });
 
   it('says so when none of several forms fits', () => {
-    expect(issuesOf(z.union([z.string(), z.number()]), true)).toEqual([
-      'matches none of the expected forms',
-    ]);
+    const none = ['matches none of the expected forms'];
+    expect(issuesOf(z.union([z.string(), z.number()]), true)).toEqual(none);
+    // Told apart by a field that has no value to offer.
+    const code = 'invalid_union' as const;
+    const issue = { code, errors: [], options: [], path: [], message: '' };
+    expect(describeIssues({ issues: [issue] })).toEqual(none);
   });
 
   it('gives one line per issue, and never the value', () => {

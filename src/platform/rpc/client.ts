@@ -35,14 +35,17 @@ export async function callRpc<M extends RpcMethod>(
   input: RpcInput<M>,
   transport: Transport = runtimeTransport,
 ): Promise<RpcOutput<M>> {
-  const parsed = RpcReply.safeParse(await transport({ channel: RPC_CHANNEL, method, input }));
-  // Nobody answered, or something that is not a reply of ours did.
-  if (!parsed.success) throw new Error(`The background did not answer ${method}.`);
-  const reply = parsed.data;
-  if (!reply.ok) throw new RpcError(reply.error.code, reply.error.message);
-  const value = RPC_METHODS[method].output.safeParse(reply.value);
-  if (!value.success) {
-    throw new Error(`Unexpected answer to ${method}: ${describeIssues(value.error).join('; ')}`);
-  }
+  const answer = await transport({ channel: RPC_CHANNEL, method, input });
+  if (answer === undefined) throw new Error(`The background did not answer ${method}.`);
+  const reply = RpcReply.safeParse(answer);
+  // Not one of our replies, or from a background of another version.
+  if (!reply.success) throw unexpected(method, describeIssues(reply.error));
+  if (!reply.data.ok) throw new RpcError(reply.data.error.code, reply.data.error.message);
+  const value = RPC_METHODS[method].output.safeParse(reply.data.value);
+  if (!value.success) throw unexpected(method, describeIssues(value.error));
   return value.data as RpcOutput<M>;
+}
+
+function unexpected(method: RpcMethod, issues: string[]): Error {
+  return new Error(`Unexpected answer to ${method}: ${issues.join('; ')}`);
 }
