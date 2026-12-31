@@ -11,6 +11,7 @@ import {
 import type { Locale } from '@/contract/rpc-wire';
 import type { TurnUsage } from '@/contract/snapshot';
 import { plainCitations } from '@/domain/citation';
+import { answerKind } from '@/domain/prompt/auto-kind';
 import { t } from '@/domain/i18n';
 import { adviceFor, isLocalOriginRefusal, type LlmError } from '@/domain/llm/errors';
 import { START_PATHS } from '@/domain/welcome-hash';
@@ -350,7 +351,9 @@ interface TurnProps {
 /** One question and its answer. A finished turn never changes, so it never renders again. */
 const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) {
   const found = turn.citations?.found ?? null;
-  const html = useMemo(() => renderMarkdown(turn.text, found), [turn.text, found]);
+  // 「自动」 names the kind of page on its first line: a label, not part of the answer.
+  const { kind, text } = useMemo(() => answerKind(turn.text, streaming), [turn.text, streaming]);
+  const html = useMemo(() => renderMarkdown(text, found), [text, found]);
 
   return (
     <section className="turn">
@@ -363,7 +366,7 @@ const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) 
           <p>{turn.reasoning}</p>
         </details>
       ) : null}
-      {streaming && turn.text === '' && turn.reasoning === '' ? (
+      {streaming && text === '' && turn.reasoning === '' ? (
         // Nothing has arrived yet: lines where the answer will be.
         <div className="placeholder" aria-hidden="true">
           <span />
@@ -371,7 +374,8 @@ const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) 
           <span />
         </div>
       ) : null}
-      {turn.text !== '' ? (
+      {kind !== null ? <p className="kind">{t(`panel.kind.${kind}`)}</p> : null}
+      {text !== '' ? (
         // Built by renderMarkdown, which escapes raw HTML and drops unsafe
         // links and every image (docs/development-plan.md §8).
         <article
@@ -399,7 +403,7 @@ const TurnView = memo(function TurnView({ turn, streaming, locale }: TurnProps) 
           {turn.usage !== null ? <UsageLine usage={turn.usage} /> : null}
           <CopyButton
             icon
-            text={() => plainCitations(turn.text, locale)}
+            text={() => plainCitations(text, locale)}
             label={t('panel.copy')}
             title={t('panel.copy.title')}
           />

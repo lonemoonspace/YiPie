@@ -39,7 +39,8 @@ describe('config import', () => {
     const view = await importConfig({ models: [model], prompts: [prompt] });
 
     expect(view.models.items.map((item) => item.model)).toEqual(['m']);
-    expect(view.prompts.items.at(-1)).toMatchObject({ name: '一句话' });
+    // 「自动」 always comes last.
+    expect(view.prompts.items.at(-2)).toMatchObject({ name: '一句话' });
     expect(store.dump()[MODEL_CONFIGS_KEY]).toBeDefined();
     expect(store.dump()[PROMPT_CONFIGS_KEY]).toBeDefined();
   });

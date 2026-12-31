@@ -1,3 +1,4 @@
+import { editablePrompts } from './prompt-section';
 import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { MAX_IMPORTED_ITEMS } from '@/contract/config-transfer';
 import { buildConfigFile, type ImportPreview } from '@/domain/config-transfer';
@@ -56,11 +57,11 @@ export function TransferSection() {
         const at = new Date();
         downloadJson(
           fileName(at),
-          buildConfigFile(models.items, prompts.items, { withCredentials, at }),
+          buildConfigFile(models.items, editablePrompts(prompts).items, { withCredentials, at }),
         );
         const counts = {
           models: String(models.items.length),
-          prompts: String(prompts.items.length),
+          prompts: String(editablePrompts(prompts).items.length),
         };
         setStatus(t(withCredentials ? 'transfer.exported' : 'transfer.exportedWithout', counts));
       })

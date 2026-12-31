@@ -1,6 +1,8 @@
 import { PROMPT_CONFIGS_KEY, type PromptConfig } from '@/contract/prompt-config';
+import type { ListView } from '@/contract/rpc';
 import { t } from '@/domain/i18n';
 import { changedFields } from '@/domain/patch';
+import { AUTO_PROMPT_ID } from '@/domain/prompt/default-prompt';
 import { distinctiveLine } from '@/domain/prompt-form';
 import { callRpc } from '@/platform/rpc/client';
 import { EditableList, type ListCalls } from './editable-list';
@@ -15,12 +17,21 @@ const calls: ListCalls<PromptConfig> = {
   setDefault: (id) => callRpc('prompts.setDefault', { id }),
 };
 
+/**
+ * The list as the user made it: 「自动」 comes after it in every view, for the
+ * panel's menu, but is not the user's to change, so it is not shown here.
+ */
+export function editablePrompts(view: ListView<PromptConfig>): ListView<PromptConfig> {
+  return { ...view, items: view.items.filter((prompt) => prompt.id !== AUTO_PROMPT_ID) };
+}
+
 const nameOf = (prompt: PromptConfig) => prompt.name.trim() || t('prompt.unnamed');
 
 /** Prompts: a list with a default, edited only here (docs/development-plan.md §4.3). */
 export function PromptSection() {
   const list = useConfigList(loadPrompts, PROMPT_CONFIGS_KEY);
-  const { view, change } = list;
+  const view = list.view === null ? null : editablePrompts(list.view);
+  const { change } = list;
   const busy = list.status.kind === 'busy';
 
   return (

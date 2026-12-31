@@ -34,6 +34,17 @@ export const CITED_ANSWER = [
   '- 编造的说法 [[这句话页面上没有]]\n',
 ];
 
+/**
+ * The answer of `scenario:auto`, as 「自动」 writes it: the kind of page on
+ * the first line, split across chunks, then the conclusion and a point.
+ */
+export const AUTO_ANSWER = [
+  '类型：',
+  '教程\n\n',
+  '> 在页面里打开面板就能总结。\n\n',
+  '- **打开**：面板浮在页面上 [[它在页面里打开一个浮动面板]]\n',
+];
+
 const UNSAFE_ANSWER = [
   '<img src=x onerror="document.title=1">\n\n',
   '[点我](javascript:document.title=2) ',
@@ -209,6 +220,9 @@ export function handleChat(
         return;
       case 'scenario:cite':
         stream([...CITED_ANSWER.map(delta), 'data: [DONE]\n\n'], 10);
+        return;
+      case 'scenario:auto':
+        stream([...AUTO_ANSWER.map(delta), 'data: [DONE]\n\n'], 10);
         return;
       case 'scenario:unsafe':
         stream([...UNSAFE_ANSWER.map(delta), 'data: [DONE]\n\n'], 10);

@@ -89,6 +89,12 @@ export interface ConfigListOptions<T extends { id: string }, Draft> {
    * must not throw: the change has already happened.
    */
   afterChange?: (before: readonly unknown[], after: readonly unknown[]) => Promise<void>;
+  /**
+   * Items that are always there after the stored ones, never stored and never
+   * changed: they can be the default, but an update, move or removal of one
+   * is refused as not found (the 「自动」 prompt).
+   */
+  fixed?: () => T[];
 }
 
 /**
@@ -104,14 +110,16 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
   const rows = createListRepo(store, queue, options.list);
   const selection = createRepo(store, queue, SELECTION_RECORD);
   const field = options.selectionField;
+  /** The stored items followed by the fixed ones: what is shown and can be the default. */
+  const withFixed = (items: readonly T[]): T[] => [...items, ...(options.fixed?.() ?? [])];
 
   const toView = (
     current: Rows<T>,
     selected: string | null,
     state: Omit<ListView<T>, 'items' | 'defaultId' | 'unrecognized'>,
   ): ListView<T> => ({
-    items: current.items,
-    defaultId: effectiveDefault(current.items, selected)?.id ?? null,
+    items: withFixed(current.items),
+    defaultId: effectiveDefault(withFixed(current.items), selected)?.id ?? null,
     unrecognized: current.unrecognized.length,
     ...state,
   });
@@ -134,9 +142,9 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
       const after = edit(items);
       if (after === null) throw new NotFoundError(options.what, id ?? '');
       before = items;
-      next = defaultAfterChange(items, stored, after);
+      next = defaultAfterChange(withFixed(items), stored, withFixed(after));
       // The default is stored only when this change would otherwise move it.
-      pin = next.id !== (effectiveDefault(after, stored)?.id ?? null);
+      pin = next.id !== (effectiveDefault(withFixed(after), stored)?.id ?? null);
       if (pin && choice.status === 'invalid' && choice.readOnly) {
         // Refused before anything is written, rather than half done.
         throw new ReadOnlyRecordError(SELECTION_KEY, storedVersionOf(choice.raw));
@@ -240,7 +248,7 @@ export function createConfigListService<T extends { id: string }, Draft, Patch e
 
   async function setDefaultUnqueued(id: string): Promise<ListView<T>> {
     const read = await rows.read();
-    if (!read.value.items.some((item) => item.id === id)) {
+    if (!withFixed(read.value.items).some((item) => item.id === id)) {
       throw new NotFoundError(options.what, id);
     }
     // A list a newer version wrote is read-only as a whole, its default
